@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="public-ready: know what a public repository would publish">
+  <rect width="1200" height="630" fill="#0f1714"/>
+  <g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" transform="translate(96 163) scale(4.75)">
+    <path stroke="#67d4ee" d="M37 9H19A10 10 0 0 0 9 19v26a10 10 0 0 0 10 10h26a10 10 0 0 0 10-10V36"/>
+    <path stroke="#4fd1a5" d="M20 31l11 11 25-27"/>
+  </g>
+  <g font-family="sans-serif" fill="#e6efeb">
+    <text x="456" y="300" font-size="96" font-weight="700">public-ready</text>
+    <text x="460" y="378" font-size="38">Know what a public repository</text>
+    <text x="460" y="428" font-size="38">would publish.</text>
+  </g>
+</svg>
