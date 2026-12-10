@@ -1,0 +1,210 @@
+/* Colour roles from ../../brand/brand.yaml (change them there first, then here). System fonts only. */
+:root {
+  --paper: #f5f8f6;
+  --surface: #ffffff;
+  --ink: #13201b;
+  --muted: #4a5a53;
+  --primary: #0a6b4a;
+  --glass: #0e7490;
+  --focus: #13201b;
+  --line: #d5ded9;
+  --fail: #a1260d;
+  --unknown: #7a4d00;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0f1714;
+    --surface: #16211d;
+    --ink: #e6efeb;
+    --muted: #a8b8b1;
+    --primary: #4fd1a5;
+    --glass: #67d4ee;
+    --focus: #e6efeb;
+    --line: #2a3a34;
+    --fail: #ff9b87;
+    --unknown: #f0b84a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.6 system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+
+a {
+  color: var(--primary);
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+}
+
+.skip:focus {
+  left: 1rem;
+  top: 1rem;
+  background: var(--surface);
+  padding: 0.5rem;
+}
+
+.site-header,
+main,
+.site-footer {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+}
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.home {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home b {
+  color: var(--primary);
+}
+
+.site-header ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+h1 {
+  margin: 1rem 0 0;
+  font-size: 2.2rem;
+  line-height: 1.2;
+}
+
+h2 {
+  margin: 2.5rem 0 0.75rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+h3 {
+  margin: 1.75rem 0 0.5rem;
+  font-size: 1.1rem;
+}
+
+.tagline {
+  margin: 0.25rem 0 0;
+  color: var(--glass);
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.lead {
+  font-size: 1.05rem;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.5;
+}
+
+pre code {
+  font-size: 0.85rem;
+}
+
+/* One long command that must be readable whole on a phone. */
+.wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+figure {
+  margin: 1rem 0;
+}
+
+figure pre {
+  margin-bottom: 0.25rem;
+}
+
+figcaption {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.cmd {
+  font-weight: 700;
+}
+
+.ok {
+  color: var(--primary);
+}
+
+.fail {
+  color: var(--fail);
+}
+
+.unknown {
+  color: var(--unknown);
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th[scope="colgroup"] {
+  padding-top: 1rem;
+  color: var(--muted);
+}
+
+.site-footer {
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}

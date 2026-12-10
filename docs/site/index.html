@@ -2,19 +2,168 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; upgrade-insecure-requests">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
-    <title>public-ready: is a repository ready to go public?</title>
-    <meta name="description" content="A read-only check of what a public repository would publish.">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>public-ready: is your repository ready to go public?</title>
+    <meta name="description" content="A read-only command-line check of what making a git repository public would publish: secrets, private paths, e-mail addresses, licence and more.">
     <link rel="canonical" href="https://docs.evocaslab.com/public-ready/">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="style.css">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="public-ready: is your repository ready to go public?">
+    <meta property="og:description" content="Know what a public repository would publish.">
+    <meta property="og:url" content="https://docs.evocaslab.com/public-ready/">
   </head>
   <body>
-    <main>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <a class="home" href="https://docs.evocaslab.com/"><img src="favicon.svg" alt="" width="28" height="28">EvoCASLab <b>docs</b></a>
+      <nav aria-label="Page sections">
+        <ul>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#use">Use</a></li>
+          <li><a href="#checks">Checks</a></li>
+          <li><a href="#agents">AI agents</a></li>
+          <li><a href="https://github.com/evocaslab/public-ready">GitHub</a></li>
+        </ul>
+      </nav>
+    </header>
+    <main id="main">
       <h1>public-ready</h1>
-      <p>Checks whether a git repository is ready to go public: history secrets, private paths, names, e-mail
-        addresses, licence, workflows, documents and GitHub settings. Each check says ok, fail or unknown, and unknown
-        is never a pass. It writes nothing and uses no language model.</p>
-      <p><a href="https://github.com/evocaslab/public-ready">Source and usage</a></p>
+      <p class="tagline">Know what a public repository would publish.</p>
+      <p class="lead">Making a git repository public publishes its whole history. Run <code>public-ready</code> before the
+        switch: one line per check, <code>ok</code>, <code>fail</code> or <code>unknown</code>. It changes nothing in your
+        repository and uses no language model.</p>
+      <pre class="wrap" aria-label="Install command"><code>cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab-public-ready</code></pre>
+      <figure>
+        <pre tabindex="0" aria-label="Example output with three failed checks"><code><span class="cmd">$ public-ready check my-tool --quick</span>
+<span class="fail">fail</span>    private-paths      notes.md:2 (home path)
+<span class="fail">fail</span>    emails             notes.md:1
+<span class="fail">fail</span>    license-readme     no LICENSE file
+<span class="ok">ok</span>      agents-disclosure  0 instruction file(s) clean
+<span class="ok">ok</span>      self-hosted        0 workflow(s), none self-hosted
+<span class="fail">FAIL</span> demo/my-tool</code></pre>
+        <figcaption>A finding names the file and line, never the value it found.</figcaption>
+      </figure>
+
+      <h2 id="install">Install</h2>
+      <p>You need <a href="https://rustup.rs/">Rust</a> 1.100 or newer (with Cargo) and <code>git</code>. There is no
+        crates.io package or binary release yet, so Cargo builds it from the repository, using the command above. Then
+        check that it runs:</p>
+      <pre tabindex="0"><code><span class="cmd">$ public-ready --version</span>
+public-ready 0.1.0 (439b3b7)</code></pre>
+      <p>Some checks use other programs or inputs. Without them the check says <code>unknown</code> and the rest still
+        run:</p>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">For</th><th scope="col">You need</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>history-secrets</code></td><td><a href="https://github.com/gitleaks/gitleaks">gitleaks</a></td></tr>
+            <tr><td><code>dossier</code></td><td><a href="https://github.com/evocaslab/dossier">dossier</a></td></tr>
+            <tr><td><code>github-description</code>, <code>github-settings</code></td><td><a href="https://cli.github.com/">gh</a>, signed in</td></tr>
+            <tr><td><code>client-names</code></td><td>a list of names: <code>--client-names FILE</code></td></tr>
+            <tr><td><code>registry-plan</code></td><td>a registry folder: <code>--registry DIR</code></td></tr>
+            <tr><td><code>public-profile</code></td><td>an external scanner: <code>--scanner FILE --rules DIR</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="use">Use</h2>
+      <h3 id="quick">Look quickly</h3>
+      <p>Five cheap checks, no history scan, no network:</p>
+      <pre tabindex="0"><code>public-ready check path/to/repo --quick</code></pre>
+      <h3 id="full">Check everything before the switch</h3>
+      <pre tabindex="0"><code>public-ready check path/to/repo</code></pre>
+      <p>A shortened run on this tool's own repository, offline:</p>
+      <pre tabindex="0" aria-label="Output of an offline run"><code><span class="cmd">$ public-ready check public-ready --offline</span>
+<span class="ok">ok</span>      history-secrets    no finding in the whole history
+<span class="ok">ok</span>      private-paths      79 tracked files clean
+<span class="unknown">unknown</span> client-names       no --client-names list: only tailnet hosts were looked for, none found
+<span class="ok">ok</span>      emails             tracked files and commit identities use safe domains only
+<span class="ok">ok</span>      license-readme     LICENSE and README.md
+...
+<span class="unknown">unknown</span> github-settings    offline: not read
+<span class="unknown">unknown</span> docs-site          offline: not read
+<span class="unknown">UNKNOWN</span> demo/public-ready</code></pre>
+      <h3 id="names">Look for your private names</h3>
+      <p>Keep the list on your machine, one name per line, outside the repository:</p>
+      <pre tabindex="0"><code>public-ready check path/to/repo --private-names ~/private-names.txt</code></pre>
+      <h3 id="ci">Gate a script or CI job</h3>
+      <p>Use the exit code, or ask for JSON:</p>
+      <pre tabindex="0"><code>public-ready check . --quick
+public-ready check . --json</code></pre>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Exit code</th><th scope="col">Meaning</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>0</code></td><td>every check that ran passed</td></tr>
+            <tr><td><code>1</code></td><td>at least one check failed</td></tr>
+            <tr><td><code>2</code></td><td>nothing failed, but something is unknown (also a usage error)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>unknown</code> is never a pass. <code>--format ommascore</code> prints
+        <a href="https://github.com/evocaslab/ommascore">OmmaScore</a> records instead and takes its exit code from the
+        score's verdict (<a href="https://github.com/evocaslab/public-ready#quick-start">details</a>).</p>
+      <h3 id="fresh">Start a public copy with one commit</h3>
+      <p>When the history itself is the problem. <code>plan</code> only prints what would be copied and what stays
+        behind; <code>apply</code> writes a new repository and never touches the old one:</p>
+      <pre tabindex="0"><code>public-ready fresh-history plan path/to/repo
+public-ready fresh-history apply path/to/repo path/to/new-public-repo</code></pre>
+
+      <h2 id="checks">Checks</h2>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Id</th><th scope="col">What it looks at</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="colgroup" colspan="2">What would leak</th></tr>
+            <tr><td><code>history-secrets</code></td><td>secrets anywhere in the history</td></tr>
+            <tr><td><code>private-paths</code></td><td>private folders, home paths and your private repository names in tracked files</td></tr>
+            <tr><td><code>client-names</code></td><td>your client names and tailnet hosts in patches, messages, file names and tags</td></tr>
+            <tr><td><code>emails</code></td><td>e-mail addresses in files and commit identities</td></tr>
+            <tr><td><code>agents-disclosure</code></td><td>hosts, addresses or credential locations in AI instruction files</td></tr>
+            <tr><td><code>public-profile</code></td><td>findings of an external scanner</td></tr>
+            <tr><th scope="colgroup" colspan="2">What a stranger expects</th></tr>
+            <tr><td><code>license-readme</code></td><td>a LICENSE and a README that names the project</td></tr>
+            <tr><td><code>architecture-docs</code></td><td>an architecture page and user stories</td></tr>
+            <tr><td><code>brand-kit</code></td><td>a brand file and a brand book</td></tr>
+            <tr><td><code>dossier</code></td><td>the repository's dossier passes</td></tr>
+            <tr><td><code>names</code>, <code>package-names</code></td><td>package and command names (the maintainer's prefix convention)</td></tr>
+            <tr><td><code>docs-site</code></td><td>a docs page that answers, or a workflow that deploys one</td></tr>
+            <tr><th scope="colgroup" colspan="2">Settings and workflows</th></tr>
+            <tr><td><code>workflows</code></td><td>a check workflow and a release workflow</td></tr>
+            <tr><td><code>self-hosted</code></td><td>no workflow runs on a self-hosted runner</td></tr>
+            <tr><td><code>bulwark-scan</code></td><td>a security scanner is wired in</td></tr>
+            <tr><td><code>agent-entry</code>, <code>agent-integration</code></td><td>AI instruction file and agent skill</td></tr>
+            <tr><td><code>backlog-files</code></td><td>no internal backlog files are tracked</td></tr>
+            <tr><td><code>registry-plan</code></td><td>the repository's entry in your registry</td></tr>
+            <tr><td><code>github-description</code>, <code>github-settings</code></td><td>description, secret scanning, push protection, branch protection, pinning</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Several checks encode the conventions of EvoCASLab's own repositories, so expect failures there on other
+        projects. The exact rules are in the <a href="https://github.com/evocaslab/public-ready#checks">README</a>.</p>
+
+      <h2 id="agents">Use with AI agents</h2>
+      <p>The <a href="https://github.com/evocaslab/public-ready/blob/main/skills/public-ready/SKILL.md">agent skill</a>
+        tells an assistant how to run a check and read the report. Copy <code>skills/public-ready/</code> into your
+        agent's skills folder; it runs no scripts and downloads nothing. The same contract is built into the tool:</p>
+      <pre tabindex="0"><code>public-ready agent-help</code></pre>
     </main>
+    <footer class="site-footer">
+      <p><a href="https://github.com/evocaslab/public-ready">Source</a> ·
+        <a href="https://github.com/evocaslab/public-ready/blob/main/ARCHITECTURE.md">How it is built</a> ·
+        <a href="https://github.com/evocaslab/public-ready/blob/main/CHANGELOG.md">Changelog</a> ·
+        <a href="https://github.com/evocaslab/.github/blob/main/SECURITY.md">Security</a> ·
+        <a href="https://docs.evocaslab.com/">More tools</a></p>
+      <p>Code: MIT or Apache-2.0. No cookies, no trackers, no scripts.</p>
+    </footer>
   </body>
 </html>

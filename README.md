@@ -3,7 +3,18 @@
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
 publishes its whole history, so the checks read the history too.
 
+Documentation: <https://docs.evocaslab.com/public-ready/>.
+
 ## Quick start
+
+Install (Rust 1.100 or newer; not on crates.io yet), then check a repository:
+
+```bash
+cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab-public-ready
+public-ready check ../some-repo
+```
+
+From a clone of this repository the same runs as `just dev-run`:
 
 ```bash
 just dev-run check ../some-repo
@@ -50,7 +61,7 @@ pass.
 
 The skill [skills/public-ready/SKILL.md](skills/public-ready/SKILL.md) tells an agent how to run a check and read the
 report. It runs no scripts and downloads nothing; the `public-ready` binary must be on `PATH`. Install it with
-`npx skills add evocaslab/public-ready` once the repo is public, or copy `skills/public-ready/` into the agent's skills
+`npx skills add evocaslab/public-ready`, or copy `skills/public-ready/` into the agent's skills
 folder.
 
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). Who it is for: [docs/user-stories.md](docs/user-stories.md). Name,

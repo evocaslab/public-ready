@@ -1,0 +1,9 @@
+# public-ready
+
+> A read-only command-line check of what making a git repository public would publish. One line per check: ok, fail or unknown. Unknown is never a pass.
+
+## Docs
+
+- [Overview, install and use](https://docs.evocaslab.com/public-ready/): install with Cargo, example runs, exit codes, the list of checks
+- [README](https://raw.githubusercontent.com/evocaslab/public-ready/main/README.md): every flag, command and check in detail
+- [Agent skill](https://raw.githubusercontent.com/evocaslab/public-ready/main/skills/public-ready/SKILL.md): how an assistant runs a check and reads the report

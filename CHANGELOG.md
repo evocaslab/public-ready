@@ -13,3 +13,4 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
   verdict (an accept with any `unknown` check exits 2). The line format stays the default.
 - `client-names` check and `--client-names FILE`: client names and tailnet hosts anywhere in the history, tags and
   `origin`'s pull refs.
+- A documentation page at <https://docs.evocaslab.com/public-ready/>: install, example runs, exit codes and the checks.
