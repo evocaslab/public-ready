@@ -14,15 +14,21 @@
     <meta property="og:title" content="public-ready: is your repository ready to go public?">
     <meta property="og:description" content="Know what a public repository would publish.">
     <meta property="og:url" content="https://docs.evocaslab.com/public-ready/">
+    <meta property="og:image" content="https://docs.evocaslab.com/public-ready/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="public-ready: know what a public repository would publish">
+    <meta name="twitter:card" content="summary_large_image">
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header class="site-header">
-      <a class="home" href="https://docs.evocaslab.com/"><img src="favicon.svg" alt="" width="28" height="28">EvoCASLab <b>docs</b></a>
+      <a class="home" href="https://docs.evocaslab.com/"><img src="evocaslab.svg" alt="" width="28" height="28">EvoCASLab <b>docs</b></a>
       <nav aria-label="Page sections">
         <ul>
           <li><a href="#install">Install</a></li>
           <li><a href="#use">Use</a></li>
+          <li><a href="#fix">Fix</a></li>
           <li><a href="#checks">Checks</a></li>
           <li><a href="#agents">AI agents</a></li>
           <li><a href="https://github.com/evocaslab/public-ready">GitHub</a></li>
@@ -30,7 +36,7 @@
       </nav>
     </header>
     <main id="main">
-      <h1>public-ready</h1>
+      <h1><img class="mark" src="logo.svg" alt="" width="44" height="44">public-ready</h1>
       <p class="tagline">Know what a public repository would publish.</p>
       <p class="lead">Making a git repository public publishes its whole history. Run <code>public-ready</code> before the
         switch: one line per check, <code>ok</code>, <code>fail</code> or <code>unknown</code>. It changes nothing in your
@@ -115,6 +121,32 @@ public-ready check . --json</code></pre>
         behind; <code>apply</code> writes a new repository and never touches the old one:</p>
       <pre tabindex="0"><code>public-ready fresh-history plan path/to/repo
 public-ready fresh-history apply path/to/repo path/to/new-public-repo</code></pre>
+
+      <h2 id="fix">When a check does not pass</h2>
+      <p>Each line names the check and, where it can, the <code>file:line</code>. Fix it, then run again.</p>
+      <div class="scroll" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Line says</th><th scope="col">What to do</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>fail history-secrets</code></td><td>revoke or rotate the secret first; a fresh copy does not un-leak it. Then <a href="#fresh">start a fresh copy</a></td></tr>
+            <tr><td><code>fail client-names</code></td><td>the name is somewhere in the history: <a href="#fresh">start a fresh copy</a></td></tr>
+            <tr><td><code>fail private-paths</code>, <code>emails</code>, <code>agents-disclosure</code></td><td>edit the named file; for <code>emails</code> in commit identities, <a href="#fresh">start a fresh copy</a></td></tr>
+            <tr><td><code>fail license-readme</code></td><td>add a LICENSE, and a README that names the project</td></tr>
+            <tr><td><code>fail self-hosted</code></td><td>move the workflow to a GitHub-hosted runner</td></tr>
+            <tr><td><code>unknown …</code></td><td>the line says what is missing: install the program or pass the flag (<a href="#install">list</a>)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>What a pass does not tell you</h3>
+      <ul>
+        <li>Private repository names and client names are found only if you list them.</li>
+        <li><code>private-paths</code> and <code>agents-disclosure</code> read the files tracked now, not old versions
+          of them. <code>history-secrets</code> and <code>client-names</code> search the history, and
+          <code>emails</code> also reads commit identities.</li>
+        <li>No check can prove that a repository holds nothing private. Read it before you publish it.</li>
+      </ul>
 
       <h2 id="checks">Checks</h2>
       <div class="scroll" tabindex="0">
