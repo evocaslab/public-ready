@@ -1,0 +1,62 @@
+# The public-ready talk, as text. Build it with a deck builder that reads this outline (layouts: title, bullets,
+# number, closing); the built PPTX is not committed. Facts come from the README and `CHECK_IDS` in src/lib.rs.
+meta:
+  title: public-ready
+  lang: en
+  theme: light
+  footer: public-ready
+  # brand/brand.yaml, light roles: primary, accent, ink, paper.
+  palette: { primary: "#0A6B4A", accent: "#4FD1A5", ink: "#13201B", paper: "#F5F8F6" }
+slides:
+  - layout: title
+    title: Know what a public repository would publish
+    body: ["public-ready: a check to run before you flip the switch"]
+    notes: One command-line tool, free and open source (MIT or Apache-2.0).
+  - layout: bullets
+    title: Going public publishes the whole history
+    body:
+      - A key deleted last year is still there
+      - So are old names and e-mail addresses
+      - Once copied, it cannot be taken back
+  - layout: bullets
+    title: One command answers before you publish
+    body:
+      - "public-ready check ."
+      - One line per check
+      - ok, fail or unknown
+    image: mark.png
+    alt: "The public-ready draft mark: a check mark leaving an open frame"
+  - layout: number
+    title: It looks at far more than secrets
+    number: "22"
+    label: checks, from secrets and private paths to licence and settings
+    source: "measured: CHECK_IDS in crates/public-ready/src/lib.rs, 2026-12-10"
+  - layout: bullets
+    title: Unknown is never counted as a pass
+    body:
+      - A missing tool or list prints unknown
+      - "Exit 0: every check passed"
+      - "Exit 1: a check failed"
+      - "Exit 2: something could not be checked"
+  - layout: bullets
+    title: It is safe to run on any repository
+    body:
+      - Changes nothing in your repository
+      - Never prints the secret it found
+      - Uses no language model
+    notes: Some checks read the network (GitHub settings and description, the docs site); --offline turns that off.
+  - layout: bullets
+    title: A pass is not a proof, so read before publishing
+    body:
+      - Private and client names must be listed by you
+      - Some checks need other tools, such as gitleaks
+      - Some follow our own repository conventions
+  - layout: bullets
+    title: When history is the problem, start a fresh copy
+    body:
+      - Revoke or rotate any leaked secret first
+      - fresh-history plans what a new copy keeps
+      - It never touches the old repository
+  - layout: closing
+    title: Check first, then publish
+    body: ["docs.evocaslab.com/public-ready", "github.com/evocaslab/public-ready"]
