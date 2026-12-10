@@ -1,0 +1,20 @@
+//! Integration tests in one crate (one build, shared fixtures): checks on throwaway git repos and the binary.
+//!
+//! The modules are `cfg(test)` so clippy treats their helpers as test code (clippy.toml allows `expect` there).
+
+#[cfg(test)]
+mod checks;
+#[cfg(test)]
+mod checks_files;
+#[cfg(test)]
+mod checks_history;
+#[cfg(test)]
+mod checks_remote;
+#[cfg(test)]
+mod cli;
+#[cfg(test)]
+mod common;
+#[cfg(test)]
+mod history_identity;
+#[cfg(test)]
+mod ommascore;

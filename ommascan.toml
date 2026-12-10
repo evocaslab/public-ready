@@ -1,0 +1,15 @@
+# Findings the scan reports that are correct code here, with the reason. See `ommascan` for the format.
+
+[[ignore]]
+paths = [
+    "crates/public-ready/src/checks.rs",
+    "crates/public-ready/src/fresh_history.rs",
+    "crates/public-ready/src/git.rs",
+]
+rules = ["rust-fs-dynamic-path"]
+reason = "A local read-only checker: it opens the repo folder its own user passes and the files git lists in it; fresh-history writes only into a new folder the user names"
+
+[[ignore]]
+paths = ["crates/public-ready/src/checks_files.rs", "crates/public-ready/src/checks_remote.rs"]
+rules = ["rust-command-dynamic"]
+reason = "Runs gitleaks, dossier or the scanner its own user names with --scanner, with a fixed argument list and no shell"

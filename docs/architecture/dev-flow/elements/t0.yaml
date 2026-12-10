@@ -1,0 +1,6 @@
+id: t0
+kind: component
+name: "T0 commit"
+tags: [tier]
+lane: Commit
+description: "prek pre-commit hooks (whitespace, YAML, TOML, markdownlint, justfile format, gitleaks, cargo fmt and clippy). Blocks the commit."

@@ -1,0 +1,5 @@
+# Pinned so every machine and CI formats and lints alike; bump in the monthly rust-upgrade chore.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

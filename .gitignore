@@ -1,0 +1,20 @@
+# Rust build output
+target/
+
+# Quality gate: logs and the recorded pass
+.quality/
+
+# Private names list (never committed; see README "Private names")
+private-names*.txt
+
+# Agents: worktrees and local state
+.worktrees/
+.claude/worktrees/
+.claude/settings.local.json
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

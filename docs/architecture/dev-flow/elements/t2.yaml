@@ -1,0 +1,6 @@
+id: t2
+kind: component
+name: "T2 landing gate"
+tags: [tier]
+lane: Land
+description: "just q-check on the merged tree: fmt, clippy, doc, nextest, doc tests, cargo deny, every prek hook. Blocks the landing."

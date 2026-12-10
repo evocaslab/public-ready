@@ -1,0 +1,8 @@
+# public-ready's path from commit to a release tag as an Atlas model. Hand-written.
+format: atlas/0
+workspace: dev-flow
+title: "public-ready dev flow: tiers and release gate"
+sources:
+  - {repo: evocaslab/public-ready, path: ., model: docs/architecture/dev-flow/}
+imports: []
+exports: []

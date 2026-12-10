@@ -1,0 +1,6 @@
+id: main
+kind: component
+name: "main"
+tags: [tier]
+lane: Land
+description: "Always releasable. A CLI has no deploy: users build or install a tag."

@@ -1,0 +1,6 @@
+id: t1
+kind: component
+name: "T1 push"
+tags: [tier]
+lane: Push
+description: "prek pre-push hooks (cargo doc, nextest and doc tests, cargo deny). Blocks the push."

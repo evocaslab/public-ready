@@ -1,0 +1,6 @@
+id: t4
+kind: component
+name: "T4 by hand"
+tags: [tier]
+lane: Periodic
+description: "just q-secrets (gitleaks over history) and just q-deny. No schedule yet; findings become backlog items."

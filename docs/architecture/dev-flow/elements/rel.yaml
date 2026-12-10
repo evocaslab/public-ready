@@ -1,0 +1,6 @@
+id: rel
+kind: component
+name: "Release gate"
+tags: [tier, final]
+lane: Release
+description: "just release VERSION: version equals Cargo.toml, CHANGELOG section, clean main, just q-check, annotated vX.Y.Z tag."

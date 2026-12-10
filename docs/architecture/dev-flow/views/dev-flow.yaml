@@ -1,0 +1,6 @@
+id: dev-flow
+title: "Commit to main and the release gate (T3 is the check workflow, T4 by hand)"
+include: ["kind = component"]
+style: flow
+direction: LR
+legend: true

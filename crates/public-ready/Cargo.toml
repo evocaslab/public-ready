@@ -1,0 +1,30 @@
+[package]
+name = "evocaslab-public-ready"
+description = "public-ready: check that a repo is ready to go public, one ok/fail/unknown line per check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[lib]
+name = "public_ready"
+
+[[bin]]
+name = "public-ready"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+ommascore-core.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+# `client-names` mirror-clones origin into a throwaway folder.
+tempfile.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

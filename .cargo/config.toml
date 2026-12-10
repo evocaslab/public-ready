@@ -1,0 +1,3 @@
+# A release is used only after 7 days, like `exclude-newer` for uv.
+[registry]
+global-min-publish-age = "7 days"

@@ -1,0 +1,753 @@
+//! The ported checks that reach outside the clone: `bulwark-scan`, `public-profile`, `registry-plan`,
+//! `github-description`, `github-settings` and `docs-site`.
+//!
+//! What they read besides the clone comes from the command line, never from this crate: `--registry DIR` (a folder
+//! with `shared/*.yaml`, optional `private/*.yaml` and `security-allow.yaml`), `--scanner FILE` and `--rules DIR` (the
+//! external scanner), and the network through the [`Remote`] trait, so tests never touch GitHub. A missing input
+//! prints `unknown`, never a pass.
+//!
+//! The registry files are read by a small line parser ([`registry_entries`]): it understands `repos:` lists of
+//! scalar keys, quoted values and `>`/`|` block scalars, and ignores nested values and anchors. That is all the
+//! checks need (`url`, `description`, `vulnerable-by-design`); a fuller YAML reader is a later step.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{Map, Value};
+
+use crate::checks::shown;
+use crate::git::{TrackedFile, git_output, lines_matching, pattern, slug_of, tracked_text};
+use crate::{Options, Outcome};
+
+/// The org docs site every repo's page lives under (public-repo-standard rule 12).
+pub const DOCS_ROOT: &str = "https://docs.evocaslab.com";
+
+const HTTP_OK: u16 = 200;
+
+/// A placeholder description says nothing about the repo: what an extraction or a quick `gh repo create` leaves.
+const GENERIC_DESCRIPTION: &str = r"(?i)^(?:shared internal library\b.*|internal library\b.*|todo|tbd|wip|test|description|my (?:project|repo)|(?:a |the )?(?:new |empty )?(?:repo|repository|project|library|lib)\.?)$";
+
+/// A description shorter than this many words says too little.
+const MIN_DESCRIPTION_WORDS: usize = 3;
+
+/// Turned on right after the visibility switch: a private repo on the free plan cannot have them.
+const AFTER_SWITCH: &str = "secret scanning, push protection and a ruleset follow the switch";
+
+/// What the checks read from the network: GitHub's API and one HTTPS status. Injected so tests run offline.
+pub trait Remote: fmt::Debug + Send + Sync {
+    /// GET `path` of the GitHub API: (HTTP status, parsed JSON). Status 0 when the tool is unusable.
+    fn gh_get(&self, path: &str) -> (u16, Option<Value>);
+
+    /// GET an https `url` once without following redirects: the HTTP status, or 0 when nothing answers.
+    fn http_status(&self, url: &str) -> u16;
+
+    /// (`owner/repo`, description) of every public repo of `owner`, or `None` when the list cannot be read. The
+    /// default reads nothing, so a fake network that does not model it makes `descriptions` print `unknown`.
+    fn public_repos(&self, _owner: &str) -> Option<Vec<(String, String)>> {
+        None
+    }
+
+    /// Mirror-clone `url` (every ref the host serves) into the new folder `into`; false when it cannot. The
+    /// default clones nothing, so `client-names` stays `unknown` with a fake network that does not model it.
+    fn mirror(&self, _url: &str, _into: &Path) -> bool {
+        false
+    }
+}
+
+/// The real network: `gh api -i` and `curl`; both missing or failing give status 0.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveRemote;
+
+impl Remote for LiveRemote {
+    fn mirror(&self, url: &str, into: &Path) -> bool {
+        let Some(target) = into.to_str() else {
+            return false;
+        };
+        // `--` keeps a url that starts with a dash from being read as an option.
+        git_output(
+            Path::new("."),
+            &["clone", "--quiet", "--mirror", "--", url, target],
+        )
+        .is_ok_and(|output| output.status.success())
+    }
+
+    fn gh_get(&self, path: &str) -> (u16, Option<Value>) {
+        let Ok(output) = Command::new("gh").args(["api", "-i", path]).output() else {
+            return (0, None);
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        let (head, body) = text
+            .split_once("\r\n\r\n")
+            .or_else(|| text.split_once("\n\n"))
+            .unwrap_or_else(|| (text.as_ref(), ""));
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|word| word.parse().ok())
+            .unwrap_or(0);
+        let json = if body.trim().is_empty() {
+            None
+        } else {
+            serde_json::from_str(body).ok()
+        };
+        (status, json)
+    }
+
+    fn http_status(&self, url: &str) -> u16 {
+        if !url.starts_with("https://") {
+            return 0;
+        }
+        let Ok(output) = Command::new("curl")
+            .args([
+                "-s",
+                "-o",
+                "/dev/null",
+                "-w",
+                "%{http_code}",
+                "--max-time",
+                "10",
+                "-A",
+                "hq-public-ready",
+                url,
+            ])
+            .output()
+        else {
+            return 0;
+        };
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    }
+
+    fn public_repos(&self, owner: &str) -> Option<Vec<(String, String)>> {
+        let output = Command::new("gh")
+            .args([
+                "repo",
+                "list",
+                owner,
+                "-L",
+                "500",
+                "--visibility",
+                "public",
+                "--json",
+                "nameWithOwner,description",
+            ])
+            .output()
+            .ok()?;
+        let Value::Array(rows) = serde_json::from_slice(&output.stdout).ok()? else {
+            return None;
+        };
+        let text = |row: &Value, key: &str| -> String {
+            row.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        Some(
+            rows.iter()
+                .map(|row| (text(row, "nameWithOwner"), text(row, "description")))
+                .collect(),
+        )
+    }
+}
+
+/// Run one of this module's checks by id; `None` when the id is not one of them.
+///
+/// `--offline` makes the three network checks `unknown` without reading anything.
+#[must_use]
+pub fn run(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcome>> {
+    let live = LiveRemote;
+    let remote: &dyn Remote = options.remote.as_deref().unwrap_or(&live);
+    let registry = options.registry.as_deref();
+    if options.offline && matches!(id, "github-description" | "github-settings" | "docs-site") {
+        return Some(Ok(Outcome::unknown("offline: not read")));
+    }
+    Some(match id {
+        "bulwark-scan" => bulwark_scan(repo),
+        "public-profile" => public_profile(
+            repo,
+            registry,
+            options.scanner.as_deref(),
+            options.rules.as_deref(),
+        ),
+        "registry-plan" => registry_plan(repo, registry),
+        "github-description" => github_description(repo, registry, remote),
+        "github-settings" => github_settings(repo, registry, remote),
+        "docs-site" => docs_site(repo, remote),
+        _ => return None,
+    })
+}
+
+/// One registry entry: its top-level scalar keys.
+pub type Entry = BTreeMap<String, String>;
+
+/// A value without its quotes or trailing comment.
+fn clean_value(raw: &str) -> String {
+    let value = raw.trim();
+    for quote in ['"', '\''] {
+        if let Some(rest) = value.strip_prefix(quote) {
+            return rest
+                .split_once(quote)
+                .map_or(rest, |(inside, _)| inside)
+                .to_owned();
+        }
+    }
+    value
+        .split_once(" #")
+        .map_or(value, |(before, _)| before)
+        .trim()
+        .to_owned()
+}
+
+/// Spaces before the first non-space character.
+fn indent_of(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+/// The entries of the `repos:` list in one registry file (scalar keys only).
+fn parse_entries(text: &str) -> Vec<Entry> {
+    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut current: Option<Entry> = None;
+    let mut in_repos = false;
+    let mut entry_indent: Option<usize> = None;
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index];
+        index += 1;
+        let body = line.trim_start();
+        if body.is_empty() || body.starts_with('#') {
+            continue;
+        }
+        let indent = indent_of(line);
+        if indent == 0 && !body.starts_with("- ") {
+            entries.extend(current.take());
+            in_repos = body == "repos:";
+            continue;
+        }
+        if !in_repos {
+            continue;
+        }
+        let (key_indent, content) = if let Some(rest) = body.strip_prefix("- ") {
+            entries.extend(current.take());
+            current = Some(Entry::new());
+            let content = rest.trim_start();
+            entry_indent = Some(indent + body.len() - content.len());
+            (indent + body.len() - content.len(), content)
+        } else {
+            (indent, body)
+        };
+        let Some(entry) = current.as_mut() else {
+            continue;
+        };
+        if entry_indent != Some(key_indent) {
+            continue;
+        }
+        let Some((key, value)) = content
+            .split_once(": ")
+            .or_else(|| content.strip_suffix(':').map(|key| (key, "")))
+        else {
+            continue;
+        };
+        let value = value.trim();
+        let text = if value.starts_with(['>', '|']) {
+            let mut parts: Vec<&str> = Vec::new();
+            while index < lines.len()
+                && (lines[index].trim().is_empty() || indent_of(lines[index]) > key_indent)
+            {
+                parts.push(lines[index].trim());
+                index += 1;
+            }
+            parts.join(" ").trim().to_owned()
+        } else {
+            clean_value(value)
+        };
+        entry.insert(key.trim().trim_matches(['"', '\'']).to_owned(), text);
+    }
+    entries.extend(current);
+    entries
+}
+
+/// (lower-case `owner/repo`, entry) of every repo in the `*.yaml` files of `folder`; a missing folder has none.
+pub fn registry_entries(folder: &Path) -> io::Result<Vec<(String, Entry)>> {
+    let Ok(listing) = fs::read_dir(folder) else {
+        return Ok(Vec::new());
+    };
+    let mut paths: Vec<PathBuf> = listing
+        .filter_map(Result::ok)
+        .map(|item| item.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "yaml"))
+        .collect();
+    paths.sort();
+    let url = pattern(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")?;
+    let mut found = Vec::new();
+    for path in paths {
+        for entry in parse_entries(&fs::read_to_string(&path)?) {
+            let slug = entry
+                .get("url")
+                .and_then(|text| url.captures(text))
+                .and_then(|caps| caps.get(1))
+                .map(|slug| slug.as_str().to_lowercase());
+            if let Some(slug) = slug {
+                found.push((slug, entry));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// True when a registry entry for `slug` has `vulnerable-by-design: <reason>` (a lab with planted bugs).
+pub fn is_lab(registry: Option<&Path>, slug: Option<&str>) -> io::Result<bool> {
+    let (Some(registry), Some(slug)) = (registry, slug) else {
+        return Ok(false);
+    };
+    let wanted = slug.to_lowercase();
+    for folder in ["shared", "private"] {
+        let lab = registry_entries(&registry.join(folder))?
+            .iter()
+            .any(|(found, entry)| {
+                *found == wanted
+                    && entry
+                        .get("vulnerable-by-design")
+                        .is_some_and(|reason| !reason.is_empty())
+            });
+        if lab {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Find bulwark in a workflow, hook, justfile or `just/*.just`; else unknown (a manual scan leaves no trace).
+pub fn bulwark_scan(repo: &Path) -> io::Result<Outcome> {
+    let wired = pattern(r"^(?:\.github/workflows/.*\.ya?ml|just/[^/]+\.just)$")?;
+    let files: Vec<TrackedFile> = tracked_text(repo)?
+        .into_iter()
+        .filter(|file| {
+            wired.is_match(&file.name)
+                || file.name == ".pre-commit-config.yaml"
+                || file.name == "justfile"
+        })
+        .collect();
+    let hits = lines_matching(&files, &pattern(r"(?i)bulwark")?);
+    if hits.is_empty() {
+        Ok(Outcome::unknown(
+            "no bulwark in a workflow, hook or justfile: run it by hand and record the result",
+        ))
+    } else {
+        Ok(Outcome::ok(shown(&hits)))
+    }
+}
+
+/// Run the scanner with the `public` preset (rules, history secrets, workflow lint, advisories); any finding fails.
+///
+/// `scanner` and `rules` come from `--scanner` and `--rules`; without both the check is `unknown`. A registry
+/// `security-allow.yaml` is passed on with the repo's slug. A lab (`vulnerable-by-design`) has its findings expected.
+pub fn public_profile(
+    repo: &Path,
+    registry: Option<&Path>,
+    scanner: Option<&Path>,
+    rules: Option<&Path>,
+) -> io::Result<Outcome> {
+    let (Some(scanner), Some(rules)) = (scanner, rules.filter(|path| path.is_dir())) else {
+        return Ok(Outcome::unknown(
+            "no --scanner binary or --rules directory (a build of the scanner and its rules)",
+        ));
+    };
+    let slug = slug_of(repo)?;
+    let mut command = Command::new(scanner);
+    command
+        .args(["scan", "static"])
+        .arg(repo)
+        .arg("--rules")
+        .arg(rules)
+        .args(["--preset", "public", "--format", "result"])
+        .current_dir(repo);
+    if let (Some(registry), Some(slug)) = (registry, slug.as_deref()) {
+        let allow = registry.join("security-allow.yaml");
+        if allow.is_file() {
+            // Accepted advisories (reason and expiry each) for this repo; secrets can never be listed there.
+            command
+                .arg("--osv-allow")
+                .arg(allow)
+                .args(["--repo", &slug.to_lowercase()]);
+        }
+    }
+    let done = command.output()?;
+    let parsed: Option<Value> = serde_json::from_slice(&done.stdout).ok();
+    let Some(findings) = parsed
+        .as_ref()
+        .and_then(|json| json.get("findings"))
+        .and_then(Value::as_array)
+    else {
+        let stderr = String::from_utf8_lossy(&done.stderr);
+        let last = stderr.trim().lines().last().unwrap_or("no output");
+        return Ok(Outcome::unknown(format!("scanner gave no result: {last}")));
+    };
+    if findings.is_empty() {
+        return Ok(Outcome::ok("preset public: no findings"));
+    }
+    if is_lab(registry, slug.as_deref())? {
+        // Planted bugs are the point; a real secret still fails history-secrets, which has no exception.
+        return Ok(Outcome::ok(format!(
+            "vulnerable-by-design: {} expected finding(s), not judged here",
+            findings.len()
+        )));
+    }
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for item in findings {
+        let severity = item
+            .get("severity")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        *counts.entry(severity).or_insert(0) += 1;
+    }
+    let summary: Vec<String> = counts.iter().map(|(k, v)| format!("{k} {v}")).collect();
+    Ok(Outcome::fail(format!(
+        "{} finding(s): {}",
+        findings.len(),
+        summary.join(", ")
+    )))
+}
+
+/// Tell whether a root manifest describes a package (a workspace root of tooling publishes nothing).
+fn describes_package(name: &str, text: &str) -> io::Result<bool> {
+    let table = match name {
+        "package.json" => return Ok(true),
+        "pyproject.toml" => "project",
+        "Cargo.toml" => "package",
+        _ => return Ok(false),
+    };
+    let header = pattern(&format!(r"(?m)^\s*\[{table}(?:\.[^\]]*)?\]"))?;
+    Ok(header.is_match(text))
+}
+
+/// Require a shared registry entry with a description and a license in each root manifest.
+///
+/// The entry matches the origin's `owner/repo` or the clone's path (`<owner>/<repo>`): after a GitHub rename the
+/// registry url still redirects, but a sync may rewrite origin to the new name.
+pub fn registry_plan(repo: &Path, registry: Option<&Path>) -> io::Result<Outcome> {
+    let Some(registry) = registry else {
+        return Ok(Outcome::unknown("no --registry folder"));
+    };
+    let mut names: Vec<String> = Vec::new();
+    if let Some(slug) = slug_of(repo)? {
+        names.push(slug.to_lowercase());
+    }
+    let owner = repo
+        .parent()
+        .and_then(Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned());
+    let name = repo
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    if let (Some(owner), Some(name)) = (owner, name) {
+        names.push(format!("{owner}/{name}").to_lowercase());
+    }
+    let entries = registry_entries(&registry.join("shared"))?;
+    let entry = entries
+        .iter()
+        .find(|(slug, _)| names.contains(slug))
+        .map(|(_, entry)| entry);
+    let mut problems: Vec<String> = Vec::new();
+    match entry {
+        None => problems.push("no entry in registry/shared".to_owned()),
+        Some(entry)
+            if entry
+                .get("description")
+                .is_none_or(|text| text.trim().is_empty()) =>
+        {
+            problems.push("registry entry has no description".to_owned());
+        }
+        Some(_) => {}
+    }
+    // A workspace root (a pyproject.toml with no [project], a Cargo.toml with no [package]) describes no package,
+    // so it has no license field to declare; its members are the manifests that carry one.
+    let license = pattern(r"(?i)licen[sc]e")?;
+    let mut manifests = 0_usize;
+    for file in tracked_text(repo)? {
+        if describes_package(&file.name, &file.text)? {
+            manifests += 1;
+            if !license.is_match(&file.text) {
+                problems.push(format!("{} declares no license", file.name));
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(Outcome::ok(format!(
+            "registry entry and {manifests} manifest(s)"
+        )))
+    } else {
+        Ok(Outcome::fail(problems.join("; ")))
+    }
+}
+
+/// Why a GitHub description is not fit for a public repo, or `None` when it is.
+///
+/// Empty, a placeholder, the bare repo name, or under three words fails; so does a description that differs from
+/// the registry entry's `description:` when that one is set (one sentence, two places).
+pub fn description_problem(
+    description: &str,
+    repo_name: &str,
+    registry: &str,
+) -> io::Result<Option<String>> {
+    let text = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return Ok(Some("empty".to_owned()));
+    }
+    let squash = pattern(r"[-_\s.:]+")?;
+    let squashed = |word: &str| squash.replace_all(&word.to_lowercase(), "").into_owned();
+    if pattern(GENERIC_DESCRIPTION)?.is_match(&text) || squashed(&text) == squashed(repo_name) {
+        return Ok(Some(format!("generic ('{text}')")));
+    }
+    if text.split_whitespace().count() < MIN_DESCRIPTION_WORDS {
+        return Ok(Some(format!(
+            "too short ('{text}'): one sentence on what it is and for whom"
+        )));
+    }
+    let wanted = registry.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !wanted.is_empty()
+        && text.trim_end_matches('.').to_lowercase() != wanted.trim_end_matches('.').to_lowercase()
+    {
+        return Ok(Some(
+            "differs from the registry description: set the same sentence in both".to_owned(),
+        ));
+    }
+    Ok(None)
+}
+
+/// The shared registry entry's `description:` for `slug`, or an empty string.
+pub fn registry_description(registry: Option<&Path>, slug: &str) -> io::Result<String> {
+    let Some(registry) = registry else {
+        return Ok(String::new());
+    };
+    let wanted = slug.to_lowercase();
+    Ok(registry_entries(&registry.join("shared"))?
+        .into_iter()
+        .find(|(found, _)| *found == wanted)
+        .and_then(|(_, entry)| entry.get("description").cloned())
+        .unwrap_or_default())
+}
+
+/// The repo's GitHub metadata, or an `unknown` outcome when it cannot be read.
+fn repo_info(remote: &dyn Remote, slug: &str) -> Result<Map<String, Value>, Outcome> {
+    let (status, meta) = remote.gh_get(&format!("repos/{slug}"));
+    match meta {
+        Some(Value::Object(info)) if status == HTTP_OK && !info.is_empty() => Ok(info),
+        _ => Err(Outcome::unknown(format!(
+            "repos/{slug} not readable (status {status})"
+        ))),
+    }
+}
+
+/// Rule 9: the GitHub description is one real sentence, the same as the registry's (no placeholder, not empty).
+pub fn github_description(
+    repo: &Path,
+    registry: Option<&Path>,
+    remote: &dyn Remote,
+) -> io::Result<Outcome> {
+    let Some(slug) = slug_of(repo)? else {
+        return Ok(Outcome::unknown("no GitHub origin url"));
+    };
+    let info = match repo_info(remote, &slug) {
+        Ok(info) => info,
+        Err(outcome) => return Ok(outcome),
+    };
+    let description = info
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let repo_name = slug.rsplit('/').next().unwrap_or_default();
+    let wanted = registry_description(registry, &slug)?;
+    Ok(
+        match description_problem(description, repo_name, &wanted)? {
+            Some(problem) => Outcome::fail(format!(
+                "description {problem}; fix: gh repo edit {slug} --description '...'"
+            )),
+            None => Outcome::ok(description),
+        },
+    )
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    value.and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Dependabot alerts and SHA pinning of a private repo, the settings it can carry before the switch.
+fn private_settings(slug: &str, remote: &dyn Remote) -> Outcome {
+    let mut missing: Vec<&str> = Vec::new();
+    match remote
+        .gh_get(&format!("repos/{slug}/vulnerability-alerts"))
+        .0
+    {
+        404 => missing.push("Dependabot alerts"),
+        204 => {}
+        other => {
+            return Outcome::unknown(format!(
+                "private: Dependabot alerts not readable (status {other})"
+            ));
+        }
+    }
+    let (status, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
+    let Some(perm) = perms
+        .as_ref()
+        .and_then(Value::as_object)
+        .filter(|perm| !perm.is_empty())
+    else {
+        return Outcome::unknown(format!(
+            "private: Actions permissions not readable (status {status})"
+        ));
+    };
+    if status != HTTP_OK {
+        return Outcome::unknown(format!(
+            "private: Actions permissions not readable (status {status})"
+        ));
+    }
+    if truthy(perm.get("enabled")) && !truthy(perm.get("sha_pinning_required")) {
+        missing.push("SHA pinning for Actions");
+    }
+    if missing.is_empty() {
+        Outcome::ok(format!(
+            "private: Dependabot alerts and SHA pinning on; {AFTER_SWITCH}"
+        ))
+    } else {
+        Outcome::fail(format!("private, off: {}", missing.join(", ")))
+    }
+}
+
+/// Secret scanning, push protection, Dependabot alerts, branch protection or ruleset and SHA pinning on GitHub.
+pub fn github_settings(
+    repo: &Path,
+    registry: Option<&Path>,
+    remote: &dyn Remote,
+) -> io::Result<Outcome> {
+    let Some(slug) = slug_of(repo)? else {
+        return Ok(Outcome::unknown("no GitHub origin url"));
+    };
+    let info = match repo_info(remote, &slug) {
+        Ok(info) => info,
+        Err(outcome) => return Ok(outcome),
+    };
+    let analysis = info.get("security_and_analysis").and_then(Value::as_object);
+    let Some(analysis) = analysis.filter(|found| found.contains_key("secret_scanning")) else {
+        // The API hides the settings: a private repo with an admin token is judged, else unknown.
+        let admin = truthy(info.get("permissions").and_then(|perm| perm.get("admin")));
+        return Ok(if truthy(info.get("private")) && admin {
+            private_settings(&slug, remote)
+        } else {
+            Outcome::unknown(
+                "security settings not visible (no admin token, or a private repo on a free plan)",
+            )
+        });
+    };
+    let mut missing: Vec<&str> = Vec::new();
+    for (key, label) in [
+        ("secret_scanning", "secret scanning"),
+        ("secret_scanning_push_protection", "push protection"),
+    ] {
+        let status = analysis
+            .get(key)
+            .and_then(|found| found.get("status"))
+            .and_then(Value::as_str);
+        if status != Some("enabled") {
+            missing.push(label);
+        }
+    }
+    let alerts = remote
+        .gh_get(&format!("repos/{slug}/vulnerability-alerts"))
+        .0;
+    // A lab keeps old pins: its alerts are off on purpose.
+    if alerts == 404 && !is_lab(registry, Some(&slug))? {
+        missing.push("Dependabot alerts");
+    }
+    let branch = info
+        .get("default_branch")
+        .and_then(Value::as_str)
+        .unwrap_or("main");
+    let protected = remote
+        .gh_get(&format!("repos/{slug}/branches/{branch}/protection"))
+        .0;
+    let (_, rulesets) = remote.gh_get(&format!("repos/{slug}/rulesets"));
+    let has_ruleset = matches!(&rulesets, Some(Value::Array(list)) if !list.is_empty());
+    if protected != HTTP_OK && !has_ruleset {
+        missing.push("branch protection or ruleset");
+    }
+    let (_, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
+    let perm = perms.as_ref().and_then(Value::as_object);
+    if truthy(perm.and_then(|found| found.get("enabled")))
+        && !truthy(perm.and_then(|found| found.get("sha_pinning_required")))
+    {
+        missing.push("SHA pinning for Actions");
+    }
+    Ok(if missing.is_empty() {
+        Outcome::ok(format!("{slug}: all settings on"))
+    } else {
+        Outcome::fail(format!("off: {}", missing.join(", ")))
+    })
+}
+
+/// The tracked workflow (or workflow draft) that deploys the Pages site, or `None`.
+fn pages_workflow(repo: &Path) -> io::Result<Option<String>> {
+    let flow = pattern(r"^\.github/(?:workflows|workflow-drafts)/[^/]+\.ya?ml$")?;
+    Ok(tracked_text(repo)?
+        .into_iter()
+        .find(|file| flow.is_match(&file.name) && file.text.contains("actions/deploy-pages@"))
+        .map(|file| file.name))
+}
+
+/// Check that the repo's docs site answers at `https://docs.evocaslab.com/<repo>/` (rule 12).
+///
+/// `unknown` while the org site itself does not answer (no repo could pass). A private repo on the free plan cannot
+/// serve Pages, so before the switch the check reads what the repo can hold: a Pages deploy workflow (in
+/// `.github/workflows/` or `.github/workflow-drafts/`) is `ok`, none is `fail`. A public repo whose page does not
+/// answer yet is `unknown` (the first deploy may still be running).
+pub fn docs_site(repo: &Path, remote: &dyn Remote) -> io::Result<Outcome> {
+    let slug = slug_of(repo)?;
+    let name = match &slug {
+        Some(slug) => slug
+            .split_once('/')
+            .map_or(slug.as_str(), |(_, name)| name)
+            .to_owned(),
+        None => repo
+            .file_name()
+            .map_or_default(|name| name.to_string_lossy().into_owned()),
+    };
+    let url = format!("{DOCS_ROOT}/{name}/");
+    let status = remote.http_status(&url);
+    if status == HTTP_OK {
+        return Ok(Outcome::ok(url));
+    }
+    let answer = if status == 0 {
+        "no answer".to_owned()
+    } else {
+        format!("status {status}")
+    };
+    if remote.http_status(&format!("{DOCS_ROOT}/")) != HTTP_OK {
+        return Ok(Outcome::unknown(format!(
+            "{url}: {answer} (the org site and DNS are not up)"
+        )));
+    }
+    let private = match &slug {
+        Some(slug) => {
+            let (meta_status, meta) = remote.gh_get(&format!("repos/{slug}"));
+            meta_status == HTTP_OK && truthy(meta.as_ref().and_then(|found| found.get("private")))
+        }
+        None => false,
+    };
+    if private {
+        return Ok(match pages_workflow(repo)? {
+            None => Outcome::fail(
+                "private: no Pages deploy workflow (.github/workflows/ or .github/workflow-drafts/)",
+            ),
+            Some(flow) => Outcome::ok(format!(
+                "private: {flow} deploys {url} after the switch (Pages needs a public repo)"
+            )),
+        });
+    }
+    Ok(Outcome::unknown(format!("{url}: {answer} (no site yet)")))
+}

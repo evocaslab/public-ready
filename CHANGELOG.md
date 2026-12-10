@@ -1,0 +1,15 @@
+# Changelog
+
+User-visible changes to `public-ready`. Add a line under `Unreleased` in the commit that makes the change; a release
+renames that section to `## [<version>] - <date>`. Internal-only changes are not listed.
+
+## [Unreleased] - 0.1.0, not yet tagged
+
+- `check --json` (one document with `schema_version`) and `agent-help`; an agent skill in `skills/public-ready/`.
+- `check`: the readiness checks, one `ok`, `fail` or `unknown` line each; `--quick` and `--offline`.
+- `is-public`, `fresh-history`, `identity-leak` and `descriptions` commands.
+- `--version` shows the build next to the version.
+- `check --format ommascore`: one OmmaScore `check-result/1` record per check, and the exit code from the `strict@1`
+  verdict (an accept with any `unknown` check exits 2). The line format stays the default.
+- `client-names` check and `--client-names FILE`: client names and tailnet hosts anywhere in the history, tags and
+  `origin`'s pull refs.

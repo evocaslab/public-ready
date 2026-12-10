@@ -1,0 +1,23 @@
+# The repo dossier: which documents explain this repo. Checked by `dossier check`.
+# Each part: `present` with its paths, or `exempt` with a reason.
+schema: 1
+kind: cli
+parts:
+  identity:
+    present: [docs/brand.md, brand/brand.yaml]
+  purpose:
+    present: [README.md]
+  reasoning:
+    present: [docs/decisions/]
+  design:
+    present: [ARCHITECTURE.md, docs/user-stories.md]
+  contract:
+    present: [README.md, CHANGELOG.md]
+  trust:
+    present: [LICENSE, LICENSE-MIT, LICENSE-APACHE]
+  help:
+    exempt: a single command-line tool; the README, `--help` and `agent-help` are the help
+  agents:
+    present: [AGENTS.md, skills/public-ready/SKILL.md]
+boundaries: # no network library and no async runtime: cargo-deny bans those crates (deny.toml)
+  cmd: [cargo, deny, --locked, check, bans]
