@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="public-ready">
+  <style>
+    .frame { stroke: #0e7490; }
+    .check { stroke: #0a6b4a; }
+    @media (prefers-color-scheme: dark) {
+      .frame { stroke: #67d4ee; }
+      .check { stroke: #4fd1a5; }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .frame, .check { stroke-dasharray: 1 2; animation: pr-draw 0.7s ease-out both; }
+      .check { animation-duration: 0.5s; animation-delay: 0.6s; }
+      @keyframes pr-draw {
+        from { stroke-dashoffset: 1.1; }
+        to { stroke-dashoffset: 0; }
+      }
+    }
+  </style>
+  <g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path class="frame" pathLength="1" d="M37 9H19A10 10 0 0 0 9 19v26a10 10 0 0 0 10 10h26a10 10 0 0 0 10-10V36"/>
+    <path class="check" pathLength="1" d="M20 31l11 11 25-27"/>
+  </g>
+</svg>
