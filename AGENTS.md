@@ -44,6 +44,8 @@ with the hooks or recipes it describes.
 - T0 commit: the `pre-commit` prek hooks. T1 push: the `pre-push` hooks (docs, tests, cargo-deny). T2 landing:
   `just q-check` on the merged tree. T3 after merge: `.github/workflows/check.yml` runs the same gate on push and pull
   request. No scheduled T4 yet. No DAST: not a web app.
+- `dev-flow.toml` names the tiers; the `dev-flow` prek hook (`tierline check`) holds this section to them, also as its
+  own check in `.github/workflows/dev-flow.yml`.
 - Release: `just release <version> push`.
 - Changelog: a user-visible change adds its line to `CHANGELOG.md` under `Unreleased` in the same commit.
 - A refusal at commit or landing is fixed at its cause on the branch, then run again. Never `--no-verify` or `SKIP=`,
