@@ -3,4 +3,4 @@ kind: component
 name: "T0 commit"
 tags: [tier]
 lane: Commit
-description: "prek pre-commit hooks (whitespace, YAML, TOML, markdownlint, justfile format, gitleaks, cargo fmt and clippy). Blocks the commit."
+description: "prek pre-commit hooks (whitespace, YAML, TOML, markdownlint, justfile format, gitleaks, cargo fmt and clippy, tierline's dev-flow rules, also the dev-flow CI job). Blocks the commit."

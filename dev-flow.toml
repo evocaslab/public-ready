@@ -1,0 +1,10 @@
+# This repo's development flow: its kind and the command of each tier (see "Development flow" in AGENTS.md).
+kind = "tool"
+tool = "0.2.0"
+
+[tiers]
+T0 = "git commit"
+T1 = "git push"
+T2 = "just q-check"
+T3 = ".github/workflows/check.yml"
+T4 = "none"

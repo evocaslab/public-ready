@@ -55,9 +55,17 @@ repos:
     -   id: needs-lint
         # needs.yaml: schema, pins, one-line reasons.
         name: needs.yaml lint
-        entry: uv run --script scripts/needs.py lint
-        language: system
+        entry: needs lint
+        language: python
+        additional_dependencies: ["evocaslab-needs==0.1.2"]
         files: ^(needs\.yaml|rust-toolchain\.toml)$
+        pass_filenames: false
+    -   id: dev-flow
+        # The rules of dev-flow.toml and the "Development flow" section of AGENTS.md; CI: dev-flow.yml.
+        name: dev-flow
+        entry: tierline check
+        language: python
+        additional_dependencies: ["evocaslab-tierline==0.2.0"]
         pass_filenames: false
     -   id: rust-fmt
         name: cargo fmt

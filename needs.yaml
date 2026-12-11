@@ -1,4 +1,4 @@
-# What this repo needs, by context. Schema: scripts/needs.py.
+# What this repo needs, by context. Schema: the `needs` app (`uv tool install evocaslab-needs==0.1.2`).
 # A command-line tool. Never a secret value.
 version: 1
 needs:
@@ -15,7 +15,7 @@ needs:
      why: "the gate and the release are recipes", check: command, fix: install just}
   - {kind: tool, name: prek, contexts: [develop, release], level: required,
      why: "runs the gate hooks", check: command, fix: uv tool install prek}
-  - {kind: tool, name: uv, contexts: [develop], level: required, why: "runs scripts/needs.py", check: command,
+  - {kind: tool, name: uv, contexts: [develop], level: required, why: "installs prek and the needs app", check: command,
      fix: "install uv (https://docs.astral.sh/uv/getting-started/installation/)"}
   - {kind: tool, name: node, contexts: [develop], level: optional, fallback: "skip the markdownlint hook locally",
      why: "the markdownlint hook runs on Node", check: command, fix: "install Node LTS"}
