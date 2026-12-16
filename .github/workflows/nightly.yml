@@ -1,0 +1,43 @@
+# T4, once a day on `main`: the full gate (`just q-check`, which re-reads the advisory database through cargo-deny)
+# and a gitleaks scan of the whole history. A red run blocks the next release tag, never a landing.
+# Public repo: GitHub-hosted runners only. Actions are pinned by commit SHA; Dependabot updates the pins.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history scan needs every commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: toolchain from rust-toolchain.toml
+        run: rustup show
+      - name: gate tools
+        run: |
+          cargo install --locked cargo-nextest@0.9.149 cargo-deny@0.20.2
+          uv tool install rust-just
+          uv tool install prek
+      - name: gate
+        run: just q-check
+      - name: scan the whole history for secrets
+        run: just q-secrets
+      - name: no fixer changed a file
+        run: git diff --exit-code
