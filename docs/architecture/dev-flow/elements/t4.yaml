@@ -1,6 +1,6 @@
 id: t4
 kind: component
-name: "T4 by hand"
+name: "T4 nightly"
 tags: [tier]
-lane: Periodic
-description: "just q-secrets (gitleaks over history) and just q-deny. No schedule yet; findings become backlog items."
+lane: Nightly
+description: ".github/workflows/nightly.yml, daily on main (GitHub-hosted): `just q-check` (with `cargo deny check` against current advisories) and `just q-secrets` (whole history). Findings become backlog items."

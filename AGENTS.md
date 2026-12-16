@@ -43,7 +43,7 @@ with the hooks or recipes it describes.
 
 - T0 commit: the `pre-commit` prek hooks. T1 push: the `pre-push` hooks (docs, tests, cargo-deny). T2 landing:
   `just q-check` on the merged tree. T3 after merge: `.github/workflows/check.yml` runs the same gate on push and pull
-  request. No scheduled T4 yet. No DAST: not a web app.
+  request. T4 nightly: `.github/workflows/nightly.yml` (`just q-check` and `just q-secrets` on `main`, daily; a red run blocks the next release tag). No DAST: not a web app.
 - `dev-flow.toml` names the tiers; the `dev-flow` prek hook (`tierline check`) holds this section to them, also as its
   own check in `.github/workflows/dev-flow.yml`.
 - Release: `just release <version> push`.
