@@ -33,9 +33,9 @@ q-clippy:
 q-deny:
     cargo deny check
 
-# Bulwark (now ommascan) public-profile scan; needs `ommascan` on PATH and OMMASCAN_RULES set to its rules
+# Ommascan public-profile scan; needs `ommascan` on PATH and OMMASCAN_RULES set to its rules
 [group('quality')]
-q-bulwark:
+q-ommascan:
     ommascan scan static . --rules "${OMMASCAN_RULES:?set OMMASCAN_RULES to the ommascan rules directory}" --preset public --format result
 
 # Scan the whole git history for leaked secrets (gitleaks; monthly and when adopting)

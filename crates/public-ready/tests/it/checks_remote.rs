@@ -1,4 +1,4 @@
-//! `bulwark-scan`, `public-profile`, `registry-plan`, `github-description`, `github-settings` and `docs-site`,
+//! `ommascan-scan`, `public-profile`, `registry-plan`, `github-description`, `github-settings` and `docs-site`,
 //! ported from the pytest cases of `public_ready.py`. The network is a fake [`Remote`]; the scanner is a shell
 //! script written into the temp folder. Every name, address and path is made up.
 
@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 use public_ready::State;
 use public_ready::checks_remote::{
-    Remote, bulwark_scan, description_problem, docs_site, github_description, github_settings,
+    Remote, description_problem, docs_site, github_description, github_settings, ommascan_scan,
     public_profile, registry_entries, registry_plan,
 };
 use serde_json::{Value, json};
@@ -129,31 +129,31 @@ fn rules_dir(tmp: &Path) -> PathBuf {
 }
 
 #[test]
-fn bulwark_scan_unknown_until_wired() {
+fn ommascan_scan_unknown_until_wired() {
     let tmp = tempdir().expect("tempdir");
     let bare = make_repo(tmp.path(), &GOOD, "demo-app");
-    assert_eq!(bulwark_scan(&bare).expect("runs").state, State::Unknown);
-    let flow = "jobs:\n  scan:\n    steps:\n      - run: bulwark scan .\n";
+    assert_eq!(ommascan_scan(&bare).expect("runs").state, State::Unknown);
+    let flow = "jobs:\n  scan:\n    steps:\n      - run: ommascan scan .\n";
     let wired = make_repo(
         tmp.path(),
         &good_plus(&[(".github/workflows/scan.yml", flow)]),
         "wired",
     );
-    let found = bulwark_scan(&wired).expect("runs");
+    let found = ommascan_scan(&wired).expect("runs");
     assert_eq!(found.state, State::Ok);
     assert!(found.detail.contains(".github/workflows/scan.yml:4"));
 }
 
 #[test]
-fn bulwark_scan_reads_just_modules() {
+fn ommascan_scan_reads_just_modules() {
     let tmp = tempdir().expect("tempdir");
-    let recipe = "q-bulwark:\n    bulwark scan static . --preset public\n";
+    let recipe = "q-ommascan:\n    ommascan scan static . --preset public\n";
     let repo = make_repo(
         tmp.path(),
         &good_plus(&[("just/quality.just", recipe)]),
         "module",
     );
-    let found = bulwark_scan(&repo).expect("runs");
+    let found = ommascan_scan(&repo).expect("runs");
     assert_eq!(found.state, State::Ok);
     assert!(found.detail.contains("just/quality.just:2"));
 }
@@ -694,4 +694,17 @@ fn docs_site_public_not_answering_is_unknown() {
     let mut fake = Fake::new(public, BTreeMap::new());
     fake.org_up = true;
     assert_eq!(docs_site(&repo, &fake).expect("runs").state, State::Unknown);
+}
+
+#[test]
+fn ommascan_scan_still_sees_the_old_name() {
+    let tmp = tempdir().expect("tempdir");
+    let recipe = "q-bulwark:\n    bulwark scan static . --preset public\n";
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[("just/quality.just", recipe)]),
+        "old-name",
+    );
+    let found = ommascan_scan(&repo).expect("runs");
+    assert_eq!(found.state, State::Ok);
 }

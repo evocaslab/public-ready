@@ -87,7 +87,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `agent-entry` | ported | `AGENTS.md` exists; `CLAUDE.md`, when present, holds only `@AGENTS.md` |
 | `backlog-files` | ported | no tracked `docs/backlog/B-*.md` item file |
 | `agent-integration` | ported | `skills/<repo>/SKILL.md` (name = folder, no `scripts/`, no fetch) and a README "Use with AI" section |
-| `bulwark-scan` | ported | the scanner is wired into a workflow, hook, justfile or `just/*.just`; else `unknown` |
+| `ommascan-scan` | ported | the scanner is wired into a workflow, hook, justfile or `just/*.just`; else `unknown` |
 | `public-profile` | ported | runs `--scanner` (`scan static --preset public`); any finding fails, a `vulnerable-by-design` registry lab is `ok`; `unknown` without `--scanner` and `--rules` |
 | `registry-plan` | ported | a `shared` registry entry with a description, and a license in each root manifest; `unknown` without `--registry` |
 | `github-description` | ported | the GitHub description is one real sentence, equal to the registry's; read through `gh api`; `unknown` when unreadable or `--offline` |
