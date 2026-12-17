@@ -49,7 +49,7 @@ fn an_unported_check_is_unknown_and_never_passes() {
     assert_eq!(out.status.code(), Some(1), "{text}");
     assert!(text.contains("ok      license-readme"), "{text}");
     assert!(
-        text.contains("unknown bulwark-scan       no bulwark in a workflow"),
+        text.contains("unknown ommascan-scan      no ommascan in a workflow"),
         "{text}"
     );
     assert!(

@@ -1,4 +1,4 @@
-//! The ported checks that reach outside the clone: `bulwark-scan`, `public-profile`, `registry-plan`,
+//! The ported checks that reach outside the clone: `ommascan-scan`, `public-profile`, `registry-plan`,
 //! `github-description`, `github-settings` and `docs-site`.
 //!
 //! What they read besides the clone comes from the command line, never from this crate: `--registry DIR` (a folder
@@ -168,7 +168,7 @@ pub fn run(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcom
         return Some(Ok(Outcome::unknown("offline: not read")));
     }
     Some(match id {
-        "bulwark-scan" => bulwark_scan(repo),
+        "ommascan-scan" | "bulwark-scan" => ommascan_scan(repo),
         "public-profile" => public_profile(
             repo,
             registry,
@@ -323,8 +323,9 @@ pub fn is_lab(registry: Option<&Path>, slug: Option<&str>) -> io::Result<bool> {
     Ok(false)
 }
 
-/// Find bulwark in a workflow, hook, justfile or `just/*.just`; else unknown (a manual scan leaves no trace).
-pub fn bulwark_scan(repo: &Path) -> io::Result<Outcome> {
+/// Find ommascan (or its old name, bulwark, which a consumer repo may still carry) in a workflow, hook, justfile or
+/// `just/*.just`; else unknown (a manual scan leaves no trace). The old id `bulwark-scan` still selects this check.
+pub fn ommascan_scan(repo: &Path) -> io::Result<Outcome> {
     let wired = pattern(r"^(?:\.github/workflows/.*\.ya?ml|just/[^/]+\.just)$")?;
     let files: Vec<TrackedFile> = tracked_text(repo)?
         .into_iter()
@@ -334,10 +335,10 @@ pub fn bulwark_scan(repo: &Path) -> io::Result<Outcome> {
                 || file.name == "justfile"
         })
         .collect();
-    let hits = lines_matching(&files, &pattern(r"(?i)bulwark")?);
+    let hits = lines_matching(&files, &pattern(r"(?i)ommascan|bulwark")?);
     if hits.is_empty() {
         Ok(Outcome::unknown(
-            "no bulwark in a workflow, hook or justfile: run it by hand and record the result",
+            "no ommascan in a workflow, hook or justfile: run it by hand and record the result",
         ))
     } else {
         Ok(Outcome::ok(shown(&hits)))

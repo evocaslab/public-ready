@@ -112,7 +112,7 @@ pub const CHECK_IDS: [&str; 23] = [
     "agent-entry",
     "backlog-files",
     "agent-integration",
-    "bulwark-scan",
+    "ommascan-scan",
     "public-profile",
     "registry-plan",
     "github-description",
