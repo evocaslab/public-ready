@@ -1,6 +1,6 @@
 # This repo's development flow: its kind and the command of each tier (see "Development flow" in AGENTS.md).
 kind = "tool"
-tool = "0.3.1"
+tool = "0.3.2"
 
 [tiers]
 T0 = "git commit"
