@@ -75,6 +75,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `client-names` | new | no name from `--client-names` and no tailnet host in any patch, commit message, file name or tag, also on every ref of a mirror clone of `origin` (pull refs); `unknown` without the file, with `--offline` or when `origin` cannot be cloned |
 | `emails` | ported | no e-mail address outside the safe domains in tracked files or commit authors and committers |
 | `license-readme` | ported | a LICENSE and a README that names the project |
+| `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
 | `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
 | `names` | ported | prefixed library names, explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `unknown` with no Cargo or npm package |
@@ -152,9 +153,12 @@ Generated from `needs.yaml` (`needs render`; install: `uv tool install evocaslab
 | `node` (tool) | develop | optional | the markdownlint hook runs on Node |
 | `gh` (tool) | run, develop | optional | reads the GitHub description and settings |
 | `curl` (tool) | run | optional | reads the docs site |
+| `reuse` (tool) | run | optional | the licensing check runs `reuse lint` |
 | `crates.io,static.crates.io,github.com` (network) | develop, test, release | required | the first build fetches crates and the advisory database |
 <!-- needs:end -->
 
 ## License
 
-MIT OR Apache-2.0, see [LICENSE](LICENSE).
+Code and examples: licensed under either of the Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or the MIT
+license ([LICENSE-MIT](LICENSE-MIT)), at your option. Documentation: CC BY 4.0. The name and logo are not licensed;
+see [TRADEMARKS.md](TRADEMARKS.md). Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).

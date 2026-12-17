@@ -9,6 +9,8 @@ mod checks_files;
 #[cfg(test)]
 mod checks_history;
 #[cfg(test)]
+mod checks_licensing;
+#[cfg(test)]
 mod checks_remote;
 #[cfg(test)]
 mod cli;
