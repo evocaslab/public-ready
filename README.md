@@ -78,7 +78,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
 | `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
 | `names` | ported | prefixed library names, explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `unknown` with no Cargo or npm package |
-| `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; `unknown` with no manifest |
+| `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |
 | `architecture-docs` | ported | an architecture page and a user stories or use cases page |

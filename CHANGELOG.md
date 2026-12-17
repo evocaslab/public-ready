@@ -7,6 +7,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 - `check --json` (one document with `schema_version`) and `agent-help`; an agent skill in `skills/public-ready/`.
 - `check`: the readiness checks, one `ok`, `fail` or `unknown` line each; `--quick` and `--offline`.
+- `package-names`: a repo's tracked `allowed-names.toml` (`[[allowed]]` with `name` and `reason`) records a product name kept on purpose; an entry without a reason allows nothing.
 - `is-public`, `fresh-history`, `identity-leak` and `descriptions` commands.
 - `--version` shows the build next to the version.
 - `check --format ommascore`: one OmmaScore `check-result/1` record per check, and the exit code from the `strict@1`
