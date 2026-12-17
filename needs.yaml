@@ -25,5 +25,8 @@ needs:
   - {kind: tool, name: curl, contexts: [run], level: optional,
      fallback: "check --offline: the docs-site check prints unknown",
      why: "reads the docs site", check: command, fix: install curl}
-  - {kind: network, hosts: [crates.io, static.crates.io, github.com], contexts: [develop, test, release],
+  - {kind: tool, name: reuse, contexts: [run], level: optional,
+     fallback: "the licensing check prints unknown when REUSE.toml is there",
+     why: "the licensing check runs `reuse lint`", check: command, fix: uv tool install reuse}
+  - {kind: network, hosts: [crates.io,static.crates.io, github.com], contexts: [develop, test, release],
      level: required, why: "the first build fetches crates and the advisory database", check: none}

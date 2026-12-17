@@ -28,9 +28,9 @@ slides:
     alt: "The public-ready draft mark: a check mark leaving an open frame"
   - layout: number
     title: It looks at far more than secrets
-    number: "22"
+    number: "23"
     label: checks, from secrets and private paths to licence and settings
-    source: "measured: CHECK_IDS in crates/public-ready/src/lib.rs, 2026-12-10"
+    source: "measured: CHECK_IDS in crates/public-ready/src/lib.rs, 2026-12-17"
   - layout: bullets
     title: Unknown is never counted as a pass
     body:

@@ -36,6 +36,12 @@ repos:
     hooks:
     -   id: format-justfile
 
+-   repo: https://github.com/fsfe/reuse-tool
+    # Every file has a licence and a copyright holder (REUSE.toml).
+    rev: v6.2.0
+    hooks:
+    -   id: reuse
+
 -   repo: https://github.com/gitleaks/gitleaks
     # Secret scanning of the staged changes on every commit; the whole history: `just q-secrets`.
     rev: v8.30.1
