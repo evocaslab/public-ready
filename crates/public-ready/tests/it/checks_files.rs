@@ -393,6 +393,27 @@ fn package_names_prefixed_pass() {
 }
 
 #[test]
+fn package_names_allowed_file_exempts_listed_name_with_reason() {
+    let tmp = tempdir().expect("tempdir");
+    let files = good_plus(&[
+        ("Cargo.toml", "[package]\nname = \"product\"\n"),
+        ("sub/Cargo.toml", "[package]\nname = \"other\"\n"),
+        (
+            "allowed-names.toml",
+            "[[allowed]]\nname = \"product\"\nreason = \"product name\"\n\n[[allowed]]\nname = \"other\"\n",
+        ),
+    ]);
+    let result = state_of(package_names(&make_repo(tmp.path(), &files, "demo-app")));
+    assert_eq!(result.state, State::Fail);
+    assert!(result.detail.contains("name `other`"), "{}", result.detail);
+    assert!(
+        !result.detail.contains("name `product`"),
+        "{}",
+        result.detail
+    );
+}
+
+#[test]
 fn package_names_unprefixed_fail() {
     let tmp = tempdir().expect("tempdir");
     let files = good_plus(&[

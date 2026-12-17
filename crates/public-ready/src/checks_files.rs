@@ -31,6 +31,8 @@ const BACKLOG_DIR: &str = "docs/backlog";
 
 const INSTRUCTION_FILES: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
 const README_NAMES: [&str; 4] = ["README.md", "README", "README.rst", "README.txt"];
+/// The repo's recorded exceptions to `package-names` (product names).
+const ALLOWED_NAMES_FILE: &str = "allowed-names.toml";
 const PACKAGE_MANIFESTS: [&str; 3] = ["pyproject.toml", "Cargo.toml", "package.json"];
 /// A manifest under one of these folders is test input or a sample, never published: `package-names` skips it.
 const FIXTURE_DIRS: [&str; 5] = ["fixtures", "__fixtures__", "testdata", "tests", "samples"];
@@ -377,9 +379,40 @@ fn manifest_name(
     (name, private)
 }
 
-/// `package-names`: `evocaslab-*` (Cargo, `PyPI`) or `@evocaslab/*` (npm) on every published manifest.
+/// The names a repo's own `allowed-names.toml` exempts from `package-names`: a product name kept on purpose.
+///
+/// The file is tracked, so the exception is reviewed and recorded; every entry needs a reason, an entry without one
+/// allows nothing. Format: `[[allowed]]` tables with `name` and `reason`.
+fn allowed_package_names(files: &[TrackedFile]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let Some(file) = files.iter().find(|file| file.name == ALLOWED_NAMES_FILE) else {
+        return names;
+    };
+    let Ok(table) = file.text.parse::<toml::Table>() else {
+        return names;
+    };
+    let entries = table
+        .get("allowed")
+        .and_then(toml::Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    for entry in entries {
+        let name = entry.get("name").and_then(toml::Value::as_str);
+        let reason = entry.get("reason").and_then(toml::Value::as_str);
+        if let (Some(name), Some(reason)) = (name, reason)
+            && !reason.trim().is_empty()
+        {
+            names.insert(name.to_lowercase().replace('_', "-"));
+        }
+    }
+    names
+}
+
+/// `package-names`: `evocaslab-*` (Cargo, `PyPI`) or `@evocaslab/*` (npm) on every published manifest, except the
+/// names in the repo's `allowed-names.toml`.
 pub fn package_names(repo: &Path) -> io::Result<Outcome> {
-    let manifests: Vec<TrackedFile> = tracked_text(repo)?
+    let all = tracked_text(repo)?;
+    let allowed = allowed_package_names(&all);
+    let manifests: Vec<TrackedFile> = all
         .into_iter()
         .filter(|file| {
             let mut parts: Vec<&str> = file.name.split('/').collect();
@@ -413,7 +446,7 @@ pub fn package_names(repo: &Path) -> io::Result<Outcome> {
         } else {
             "evocaslab-"
         };
-        if !name.starts_with(wanted) {
+        if !name.starts_with(wanted) && !allowed.contains(&name.to_lowercase()) {
             bad.push(format!("{} name `{found}` is not {wanted}*", file.name));
         }
     }

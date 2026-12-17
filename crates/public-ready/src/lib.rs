@@ -14,6 +14,7 @@ pub mod agent;
 pub mod checks;
 pub mod checks_files;
 pub mod checks_history;
+pub mod checks_licensing;
 pub mod checks_remote;
 pub mod cli;
 pub mod descriptions;
@@ -93,12 +94,13 @@ pub struct Row {
 }
 
 /// Every check id in output order, the same order as `public_ready.py`.
-pub const CHECK_IDS: [&str; 22] = [
+pub const CHECK_IDS: [&str; 23] = [
     "history-secrets",
     "private-paths",
     "client-names",
     "emails",
     "license-readme",
+    "licensing",
     "names",
     "package-names",
     "agents-disclosure",
@@ -181,6 +183,7 @@ fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
         "client-names" => checks_history::client_names(repo, options),
         "emails" => checks::emails(repo),
         "license-readme" => checks::license_readme(repo),
+        "licensing" => checks_licensing::licensing(repo),
         "self-hosted" => checks::self_hosted(repo),
         _ => match checks_remote::run(id, repo, options) {
             Some(result) => result,
