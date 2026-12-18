@@ -71,7 +71,7 @@ repos:
         name: dev-flow
         entry: tierline check
         language: python
-        additional_dependencies: ["evocaslab-tierline==0.3.2"]
+        additional_dependencies: ["evocaslab-tierline==0.3.3"]
         pass_filenames: false
     -   id: rust-fmt
         name: cargo fmt
