@@ -348,8 +348,12 @@ fn names_checks_npm_names_and_skips_private_ones() {
         State::Ok
     );
     let private = good_plus(&[("package.json", "{\"name\": \"ui\", \"private\": true}")]);
+    let result = state_of(names(&make_repo(tmp.path(), &private, "private")));
+    assert_eq!(result.state, State::Ok);
+    assert!(result.detail.contains("n.a."), "{}", result.detail);
+    let broken = good_plus(&[("package.json", "{\"name\": ")]);
     assert_eq!(
-        state_of(names(&make_repo(tmp.path(), &private, "private"))).state,
+        state_of(names(&make_repo(tmp.path(), &broken, "broken"))).state,
         State::Unknown
     );
 }

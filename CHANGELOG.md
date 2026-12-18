@@ -5,6 +5,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] - 0.1.0, not yet tagged
 
+- `names`: a repo whose only manifests are private `package.json` files is `ok` (n.a.), no longer `unknown`.
 - Documentation is CC BY 4.0; the name and logo are reserved (`TRADEMARKS.md`); contributions need a sign-off.
 - New check `licensing` (23 lines now): the licence layout of a public tool repo; `unknown` without the `reuse` tool.
 - `check --json` (one document with `schema_version`) and `agent-help`; an agent skill in `skills/public-ready/`.
