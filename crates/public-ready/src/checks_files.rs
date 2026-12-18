@@ -246,6 +246,14 @@ fn cargo_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec
     (true, problems)
 }
 
+/// Whether a `package.json` parses and says `"private": true`.
+fn is_private_npm(manifest: &Path) -> bool {
+    fs::read_to_string(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .is_some_and(|info| info.get("private") == Some(&Value::Bool(true)))
+}
+
 /// (has a public package, problems) for one `package.json`: a scoped or prefixed name, `bin` as a mapping.
 fn npm_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec<String>) {
     let Some(Value::Object(info)) = fs::read_to_string(manifest)
@@ -276,7 +284,8 @@ fn npm_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec<S
 
 /// `names`: prefixed library names, explicit `[lib]` and `[[bin]]` names and an npm `bin` mapping.
 ///
-/// `unknown` with no Cargo or npm package. The one-slug-file rule has no detector yet.
+/// `unknown` with no Cargo or npm package; `ok` (not applicable) when the only manifests are private `package.json`
+/// files, since nothing is published. The one-slug-file rule has no detector yet.
 pub fn names(repo: &Path) -> io::Result<Outcome> {
     let slug = repo_slug(repo)?;
     let cargo = walk(repo, "Cargo.toml")?;
@@ -290,15 +299,21 @@ pub fn names(repo: &Path) -> io::Result<Outcome> {
             library_repo || !(problem.contains("library") || problem.contains("[lib]"))
         }));
     }
-    for manifest in walk(repo, "package.json")?
-        .iter()
+    let npm: Vec<PathBuf> = walk(repo, "package.json")?
+        .into_iter()
         .filter(|path| !in_variants(repo, path))
-    {
+        .collect();
+    for manifest in &npm {
         let (has, found_problems) = npm_naming_problems(repo, manifest, &slug);
         found = found || has;
         problems.extend(found_problems);
     }
     if !found {
+        if cargo.is_empty() && !npm.is_empty() && npm.iter().all(|path| is_private_npm(path)) {
+            return Ok(Outcome::ok(
+                "naming-prefixed-names: n.a. (only private manifests, nothing is published)",
+            ));
+        }
         return Ok(Outcome::unknown(
             "naming-prefixed-names: n.a. (no Cargo or npm package)",
         ));
