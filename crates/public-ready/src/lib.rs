@@ -12,6 +12,7 @@
 
 pub mod agent;
 pub mod checks;
+pub mod checks_community;
 pub mod checks_files;
 pub mod checks_history;
 pub mod checks_licensing;
@@ -94,7 +95,7 @@ pub struct Row {
 }
 
 /// Every check id in output order, the same order as `public_ready.py`.
-pub const CHECK_IDS: [&str; 24] = [
+pub const CHECK_IDS: [&str; 25] = [
     "history-secrets",
     "private-paths",
     "client-names",
@@ -113,6 +114,7 @@ pub const CHECK_IDS: [&str; 24] = [
     "backlog-files",
     "agent-integration",
     "ai-disclosure",
+    "community-files",
     "ommascan-scan",
     "public-profile",
     "registry-plan",
@@ -130,7 +132,8 @@ pub struct Options {
     /// Client names that must not appear anywhere in the history, from the `--client-names` file; `None` (no file)
     /// makes a clean `client-names` print `unknown`.
     pub client_names: Option<Vec<String>>,
-    /// Do not read the network: `github-description`, `github-settings` and `docs-site` print `unknown`.
+    /// Do not read the network: `github-description`, `github-settings` and `docs-site` print `unknown`, and
+    /// `community-files` reads the clone only.
     pub offline: bool,
     /// The registry folder (`shared/*.yaml`, optional `private/*.yaml` and `security-allow.yaml`); without it the
     /// checks that need it print `unknown`.
