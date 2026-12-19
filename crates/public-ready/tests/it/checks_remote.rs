@@ -92,6 +92,12 @@ fn pinned() -> (u16, Option<Value>) {
     )
 }
 
+const FORK_APPROVAL: &str = "actions/permissions/fork-pr-contributor-approval";
+
+fn approval(policy: &str) -> (u16, Option<Value>) {
+    (200, Some(json!({"approval_policy": policy})))
+}
+
 fn private_meta() -> Value {
     json!({"default_branch": "main", "private": true, "permissions": {"admin": true}})
 }
@@ -385,12 +391,34 @@ fn github_settings_all_on() {
             ("vulnerability-alerts", (204, None)),
             ("branches/main/protection", (200, Some(json!({})))),
             ("actions/permissions", pinned()),
+            (FORK_APPROVAL, approval("all_external_contributors")),
         ]),
     );
     assert_eq!(
         github_settings(&repo, None, &fake).expect("runs").state,
         State::Ok
     );
+}
+
+#[test]
+fn github_settings_fork_approval_must_cover_every_external_contributor() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let others = |extra: Vec<(&'static str, (u16, Option<Value>))>| {
+        let mut all = vec![
+            ("vulnerability-alerts", (204, None)),
+            ("branches/main/protection", (200, Some(json!({})))),
+            ("actions/permissions", pinned()),
+        ];
+        all.extend(extra);
+        Fake::new(enabled(), statuses(all))
+    };
+    let weak = others(vec![(FORK_APPROVAL, approval("first_time_contributors"))]);
+    let found = github_settings(&repo, None, &weak).expect("runs");
+    assert_eq!(found.state, State::Fail);
+    assert!(found.detail.contains("fork approval"), "{}", found.detail);
+    let hidden = github_settings(&repo, None, &others(Vec::new())).expect("runs");
+    assert_eq!(hidden.state, State::Unknown, "{}", hidden.detail);
 }
 
 #[test]
@@ -444,6 +472,7 @@ fn a_lab_may_have_dependabot_alerts_off_but_nothing_else() {
         statuses(vec![
             ("branches/main/protection", (200, Some(json!({})))),
             ("actions/permissions", pinned()),
+            (FORK_APPROVAL, approval("all_external_contributors")),
         ]),
     );
     assert_eq!(

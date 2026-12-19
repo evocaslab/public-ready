@@ -5,6 +5,8 @@
 #[cfg(test)]
 mod checks;
 #[cfg(test)]
+mod checks_community;
+#[cfg(test)]
 mod checks_files;
 #[cfg(test)]
 mod checks_history;

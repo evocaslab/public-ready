@@ -1,5 +1,6 @@
-//! The ported checks that reach outside the clone: `ommascan-scan`, `public-profile`, `registry-plan`,
-//! `github-description`, `github-settings` and `docs-site`.
+//! The checks that reach outside the clone: `ommascan-scan`, `public-profile`, `registry-plan`,
+//! `github-description`, `github-settings` and `docs-site` (`community-files` is in
+//! [`checks_community`](crate::checks_community) and reads GitHub through the same [`Remote`]).
 //!
 //! What they read besides the clone comes from the command line, never from this crate: `--registry DIR` (a folder
 //! with `shared/*.yaml`, optional `private/*.yaml` and `security-allow.yaml`), `--scanner FILE` and `--rules DIR` (the
@@ -20,6 +21,7 @@ use std::process::Command;
 use serde_json::{Map, Value};
 
 use crate::checks::shown;
+use crate::checks_community::community_files;
 use crate::git::{TrackedFile, git_output, lines_matching, pattern, slug_of, tracked_text};
 use crate::{Options, Outcome};
 
@@ -41,6 +43,12 @@ const AFTER_SWITCH: &str = "secret scanning, push protection and a ruleset follo
 pub trait Remote: fmt::Debug + Send + Sync {
     /// GET `path` of the GitHub API: (HTTP status, parsed JSON). Status 0 when the tool is unusable.
     fn gh_get(&self, path: &str) -> (u16, Option<Value>);
+
+    /// GET the raw bytes of a GitHub contents `path` as text, or `None` when it cannot be read. The default reads
+    /// nothing.
+    fn gh_raw(&self, _path: &str) -> Option<String> {
+        None
+    }
 
     /// GET an https `url` once without following redirects: the HTTP status, or 0 when nothing answers.
     fn http_status(&self, url: &str) -> u16;
@@ -95,6 +103,15 @@ impl Remote for LiveRemote {
             serde_json::from_str(body).ok()
         };
         (status, json)
+    }
+
+    fn gh_raw(&self, path: &str) -> Option<String> {
+        let output = Command::new("gh")
+            .args(["api", "-H", "Accept: application/vnd.github.raw+json", path])
+            .output()
+            .ok()
+            .filter(|output| output.status.success())?;
+        String::from_utf8(output.stdout).ok()
     }
 
     fn http_status(&self, url: &str) -> u16 {
@@ -179,6 +196,7 @@ pub fn run(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcom
         "github-description" => github_description(repo, registry, remote),
         "github-settings" => github_settings(repo, registry, remote),
         "docs-site" => docs_site(repo, remote),
+        "community-files" => community_files(repo, (!options.offline).then_some(remote)),
         _ => return None,
     })
 }
@@ -621,7 +639,25 @@ fn private_settings(slug: &str, remote: &dyn Remote) -> Outcome {
     }
 }
 
-/// Secret scanning, push protection, Dependabot alerts, branch protection or ruleset and SHA pinning on GitHub.
+/// The fork approval policy a public repo with Actions needs: every external contributor's run waits for approval.
+const FORK_APPROVAL: &str = "all_external_contributors";
+
+/// Whether fork pull requests of `slug` wait for approval, or `None` with the status when that cannot be read.
+fn fork_approval(slug: &str, remote: &dyn Remote) -> Result<bool, u16> {
+    let (status, found) = remote.gh_get(&format!(
+        "repos/{slug}/actions/permissions/fork-pr-contributor-approval"
+    ));
+    found
+        .as_ref()
+        .filter(|_| status == HTTP_OK)
+        .and_then(|json| json.get("approval_policy"))
+        .and_then(Value::as_str)
+        .map(|policy| policy == FORK_APPROVAL)
+        .ok_or(status)
+}
+
+/// Secret scanning, push protection, Dependabot alerts, branch protection or ruleset, SHA pinning and (public repos)
+/// fork pull request approval on GitHub.
 pub fn github_settings(
     repo: &Path,
     registry: Option<&Path>,
@@ -680,15 +716,24 @@ pub fn github_settings(
     }
     let (_, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
     let perm = perms.as_ref().and_then(Value::as_object);
-    if truthy(perm.and_then(|found| found.get("enabled")))
-        && !truthy(perm.and_then(|found| found.get("sha_pinning_required")))
-    {
+    let actions = truthy(perm.and_then(|found| found.get("enabled")));
+    if actions && !truthy(perm.and_then(|found| found.get("sha_pinning_required"))) {
         missing.push("SHA pinning for Actions");
     }
-    Ok(if missing.is_empty() {
-        Outcome::ok(format!("{slug}: all settings on"))
-    } else {
-        Outcome::fail(format!("off: {}", missing.join(", ")))
+    let mut unread: Option<u16> = None;
+    if actions && !truthy(info.get("private")) {
+        match fork_approval(&slug, remote) {
+            Ok(true) => {}
+            Ok(false) => missing.push("fork approval for all external contributors"),
+            Err(status) => unread = Some(status),
+        }
+    }
+    let unread = unread.map(|status| format!("fork approval not readable (status {status})"));
+    Ok(match (missing.is_empty(), unread) {
+        (true, None) => Outcome::ok(format!("{slug}: all settings on")),
+        (true, Some(why)) => Outcome::unknown(why),
+        (false, None) => Outcome::fail(format!("off: {}", missing.join(", "))),
+        (false, Some(why)) => Outcome::fail(format!("off: {}; {why}", missing.join(", "))),
     })
 }
 
