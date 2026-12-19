@@ -451,6 +451,8 @@ fn github_settings_ruleset_counts_as_protection() {
         statuses(vec![
             ("vulnerability-alerts", (204, None)),
             ("rulesets", (200, Some(json!([{"id": 1}])))),
+            ("actions/permissions", pinned()),
+            (FORK_APPROVAL, approval("all_external_contributors")),
         ]),
     );
     assert_eq!(

@@ -714,21 +714,31 @@ pub fn github_settings(
     if protected != HTTP_OK && !has_ruleset {
         missing.push("branch protection or ruleset");
     }
-    let (_, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
-    let perm = perms.as_ref().and_then(Value::as_object);
+    let (perms_status, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
+    let perm = perms
+        .as_ref()
+        .filter(|_| perms_status == HTTP_OK)
+        .and_then(Value::as_object);
     let actions = truthy(perm.and_then(|found| found.get("enabled")));
     if actions && !truthy(perm.and_then(|found| found.get("sha_pinning_required"))) {
         missing.push("SHA pinning for Actions");
     }
-    let mut unread: Option<u16> = None;
-    if actions && !truthy(info.get("private")) {
-        match fork_approval(&slug, remote) {
-            Ok(true) => {}
-            Ok(false) => missing.push("fork approval for all external contributors"),
-            Err(status) => unread = Some(status),
+    let mut unread: Option<String> = None;
+    if !truthy(info.get("private")) {
+        if perm.is_none() {
+            unread = Some(format!(
+                "Actions permissions not readable (status {perms_status})"
+            ));
+        } else if actions {
+            match fork_approval(&slug, remote) {
+                Ok(true) => {}
+                Ok(false) => missing.push("fork approval for all external contributors"),
+                Err(status) => {
+                    unread = Some(format!("fork approval not readable (status {status})"));
+                }
+            }
         }
     }
-    let unread = unread.map(|status| format!("fork approval not readable (status {status})"));
     Ok(match (missing.is_empty(), unread) {
         (true, None) => Outcome::ok(format!("{slug}: all settings on")),
         (true, Some(why)) => Outcome::unknown(why),

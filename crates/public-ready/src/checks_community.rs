@@ -107,6 +107,7 @@ fn has_file(names: &[String], file: &str) -> bool {
 
 fn has_pr_template(names: &[String]) -> bool {
     has_file(names, "pull_request_template.md")
+        || has_file(names, "pull_request_template.txt")
         || names.iter().any(|name| {
             let lower = name.to_lowercase();
             PLACES
@@ -115,16 +116,11 @@ fn has_pr_template(names: &[String]) -> bool {
         })
 }
 
-fn form_files(names: &[String]) -> Vec<&str> {
+/// Every file of the issue template folder: any of them, Markdown templates too, hides the default ones.
+fn template_files(names: &[String]) -> Vec<&str> {
     names
         .iter()
-        .filter(|name| {
-            let lower = name.to_lowercase();
-            lower.starts_with(FORMS_FOLDER)
-                && lower
-                    .rsplit_once('.')
-                    .is_some_and(|(_, extension)| matches!(extension, "yml" | "yaml"))
-        })
+        .filter(|name| name.to_lowercase().starts_with(FORMS_FOLDER))
         .map(String::as_str)
         .collect()
 }
@@ -141,12 +137,19 @@ impl Findings {
     fn forms(&mut self, files: &[&str], text: impl Fn(&str) -> Option<String>) -> io::Result<()> {
         let blank_off = pattern(r"(?m)^blank_issues_enabled:[ \t]*false[ \t]*(?:#.*)?\r?$")?;
         let triage = pattern(
-            r"(?m)^labels:(?:[^\n]*needs-triage|[ \t]*\r?\n(?:[ \t]*-[^\n]*\n)*?[ \t]*-[ \t]*\S?needs-triage)",
+            r#"(?m)^labels:(?:[^\n]*[\[ \t,"']|[ \t]*\r?\n(?:[ \t]*-[^\n]*\n)*?[ \t]*-[ \t]*["']?)needs-triage(?:["', \t\]\r]|$)"#,
         )?;
         let mut config = false;
         let mut forms = 0_usize;
         for &name in files {
             let lower = name.to_lowercase();
+            // Markdown templates are not forms: they count for nothing here.
+            if !lower
+                .rsplit_once('.')
+                .is_some_and(|(_, extension)| matches!(extension, "yml" | "yaml"))
+            {
+                continue;
+            }
             let is_config = lower.ends_with("/config.yml") || lower.ends_with("/config.yaml");
             if is_config {
                 config = true;
@@ -190,8 +193,8 @@ impl Findings {
         if !has_pr_template(&local) && !has_pr_template(&shared.names) {
             absent.push("pull request template");
         }
-        let own = form_files(&local);
-        let inherited = form_files(&shared.names);
+        let own = template_files(&local);
+        let inherited = template_files(&shared.names);
         if !own.is_empty() {
             self.forms(&own, |name| {
                 clone

@@ -146,6 +146,23 @@ fn own_forms_replace_the_default_ones() {
 }
 
 #[test]
+fn a_longer_label_is_not_needs_triage_and_local_markdown_templates_hide_the_default_forms() {
+    let tmp = tempdir().expect("tempdir");
+    let mut files = FULL;
+    files[6].1 = "name: Bug\nlabels: [needs-triage-later]\nbody: []\n";
+    let longer = make_repo(tmp.path(), &good_plus(&files), "demo-app");
+    let found = community_files(&longer, Some(&public())).expect("runs");
+    assert!(found.detail.contains("bug.yml"), "{}", found.detail);
+    let markdown = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/ISSUE_TEMPLATE/bug.md", "# Bug")]),
+        "other-app",
+    );
+    let found = community_files(&markdown, Some(&with_defaults())).expect("runs");
+    assert!(found.detail.contains("issue forms"), "{}", found.detail);
+}
+
+#[test]
 fn reporting_off_fails_and_a_private_repo_is_not_asked() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &good_plus(&FULL), "demo-app");
