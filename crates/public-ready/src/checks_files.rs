@@ -1,6 +1,6 @@
 //! The ported checks that read tracked files, manifests and two external tools (batch A): `history-secrets`,
 //! `names`, `package-names`, `agents-disclosure`, `brand-kit`, `architecture-docs`, `dossier`, `workflows`,
-//! `agent-entry`, `backlog-files` and `agent-integration`.
+//! `agent-entry`, `backlog-files`, `agent-integration` and `ai-disclosure`.
 //!
 //! Same contract as [`crate::checks`]: each takes the clone's folder, reads it without writing and returns an
 //! [`Outcome`]; an `Err` is reported as `unknown` by [`crate::run_checks`]. A missing external tool (`gitleaks`,
@@ -794,6 +794,36 @@ pub fn agent_integration(repo: &Path) -> io::Result<Outcome> {
             skills.first().map_or("", |name| name.as_str())
         )
     }))
+}
+
+/// `ai-disclosure`: a README "How this is built" section that says how AI was used (it names AI or an LLM).
+pub fn ai_disclosure(repo: &Path) -> io::Result<Outcome> {
+    let tracked = tracked_names(repo)?;
+    let Some(name) = tracked.iter().find(|n| README_NAMES.contains(&n.as_str())) else {
+        return Ok(Outcome::fail("no README"));
+    };
+    let body = read_lossy(&repo.join(name))?;
+    let heading = pattern(r"(?i)^(#+)\s*How this is built\b")?;
+    let next = pattern(r"^(#+)\s")?;
+    let ai = pattern(r"\b(?:AI|LLMs?)\b")?;
+    let depth = |found: &Regex, line: &str| Some(found.captures(line)?.get(1)?.len());
+    let mut lines = body.lines();
+    let Some(level) = lines.by_ref().find_map(|line| depth(&heading, line)) else {
+        return Ok(Outcome::fail(format!(
+            "{name} has no \"How this is built\" section"
+        )));
+    };
+    // The section ends at the next heading of the same or a higher level.
+    let mentioned = lines
+        .take_while(|line| depth(&next, line).is_none_or(|found| found > level))
+        .any(|line| ai.is_match(line));
+    Ok(if mentioned {
+        Outcome::ok(format!("{name} says how AI was used"))
+    } else {
+        Outcome::fail(format!(
+            "{name}: \"How this is built\" does not say whether AI was used"
+        ))
+    })
 }
 
 /// `dossier`: `dossier check --json`; a fail fails, an unknown is unknown, no binary is unknown.

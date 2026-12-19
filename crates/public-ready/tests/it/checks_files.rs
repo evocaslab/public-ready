@@ -7,10 +7,36 @@ use std::path::{Path, PathBuf};
 use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host};
 use public_ready::State;
 use public_ready::checks_files::{
-    agent_entry, agent_integration, agents_disclosure, architecture_docs, backlog_files, brand_kit,
-    dossier_with, history_secrets_with, names, package_names, workflows,
+    agent_entry, agent_integration, agents_disclosure, ai_disclosure, architecture_docs,
+    backlog_files, brand_kit, dossier_with, history_secrets_with, names, package_names, workflows,
 };
 use tempfile::tempdir;
+
+#[test]
+fn ai_disclosure_wants_a_section_that_names_ai() {
+    let tmp = tempdir().expect("tempdir");
+    let cases = [
+        (
+            "# D\n\n## How this is built\n\n### Tools\n\nAI agents write it.\n",
+            State::Ok,
+        ),
+        (
+            "# D\n\n## How this is built\n\nNo LLM was used.\n",
+            State::Ok,
+        ),
+        ("# D\nAI tool\n", State::Fail),
+        ("# D\n\n## How this is built\n\nWith care.\n", State::Fail),
+        (
+            "# D\n\n## How this is built\n\n## License\n\nAI\n",
+            State::Fail,
+        ),
+    ];
+    for (index, (readme, expected)) in cases.into_iter().enumerate() {
+        let repo = make_repo(tmp.path(), &[("README.md", readme)], &format!("r{index}"));
+        let result = state_of(ai_disclosure(&repo));
+        assert_eq!(result.state, expected, "{readme:?}: {}", result.detail);
+    }
+}
 
 fn state_of(outcome: std::io::Result<public_ready::Outcome>) -> public_ready::Outcome {
     outcome.expect("check runs")
