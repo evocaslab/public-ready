@@ -88,6 +88,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `agent-entry` | ported | `AGENTS.md` exists; `CLAUDE.md`, when present, holds only `@AGENTS.md` |
 | `backlog-files` | ported | no tracked `docs/backlog/B-*.md` item file |
 | `agent-integration` | ported | `skills/<repo>/SKILL.md` (name = folder, no `scripts/`, no fetch) and a README "Use with AI" section |
+| `ai-disclosure` | new | a README "How this is built" section that says how AI was used (names AI or an LLM) |
 | `ommascan-scan` | ported | the scanner is wired into a workflow, hook, justfile or `just/*.just`; else `unknown` |
 | `public-profile` | ported | runs `--scanner` (`scan static --preset public`); any finding fails, a `vulnerable-by-design` registry lab is `ok`; `unknown` without `--scanner` and `--rules` |
 | `registry-plan` | ported | a `shared` registry entry with a description, and a license in each root manifest; `unknown` without `--registry` |
@@ -135,6 +136,12 @@ repo never holds a real list, and without the flag that part of `private-paths` 
 
 `just q-fast` while editing, `just q-check` before calling it done. See [AGENTS.md](AGENTS.md).
 `just release <version> push` tags `v<version>` after the gate; changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## How this is built
+
+Most of this code and documentation is written by AI coding agents (Claude Code and others) under the maintainer's
+direction. Changes pass the repository's automated checks before they land: tests, lints, secret and dependency scans.
+Not every line is reviewed by a person. The working rules are in [AGENTS.md](AGENTS.md).
 
 ## Needs
 
