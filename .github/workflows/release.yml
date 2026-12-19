@@ -1,6 +1,8 @@
 name: release
 
-# A vX.Y.Z tag becomes a GitHub release with notes from the commits. `just release` makes the tag after the gate.
+# A vX.Y.Z tag becomes a GitHub release through the shared release kit (evocaslab/.github): `public-ready` binaries for
+# seven targets, SHA256SUMS, provenance attestations and notes from the commits. The kit refuses a tag that is not the
+# crate version or not on main. `just release` makes the tag after the gate.
 on:
   push:
     tags: ["v*"]
@@ -8,27 +10,12 @@ on:
 permissions: {}
 
 jobs:
-  release:
-    name: release
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  binaries:
     permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: the tag is the crate version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-          if [ "${TAG}" != "v${version}" ]; then
-            echo "tag ${TAG} is not Cargo.toml version ${version}" >&2
-            exit 1
-          fi
-      - name: create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${TAG}" --generate-notes
+      contents: write # create the release and upload its files
+      id-token: write # sign the attestations
+      attestations: write
+    uses: evocaslab/.github/.github/workflows/rust-cli-release.yml@a4e91d449e681f01dae4a5aa90c1e1096aae0a30 # main
+    with:
+      bin: public-ready
+      package: evocaslab-public-ready

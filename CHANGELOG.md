@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] - 0.1.0, not yet tagged
 
+- A release (version tag) carries prebuilt `public-ready` archives for Linux, macOS and Windows, with `SHA256SUMS` and
+  provenance attestations.
 - New check `community-files` (25 lines now): security, contributing, support and conduct files, issue forms and a PR
   template (the repo's own or the owner's `.github` defaults), blank issues off, private vulnerability reporting.
 - `github-settings`: a public repo with Actions also needs approval for all external contributors' fork pull requests.
