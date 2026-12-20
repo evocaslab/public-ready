@@ -5,6 +5,18 @@ publishes its whole history, so the checks read the history too.
 
 Documentation: <https://docs.evocaslab.com/public-ready/>.
 
+## In plain words
+
+`public-ready` is a pre-flight safety checklist to run before making a private code repository public. Because publishing
+a repository exposes its entire past, it scans both your current files and your commit history for accidental
+leaks—such as secrets, private or client names, personal email addresses, missing licenses, or missing documentation. It
+never edits your files and does not use AI; it simply prints one `ok`, `fail`, or `unknown` line per check, pointing to
+the exact file and line number when something needs attention. Any developer, team, or coding agent preparing to
+open-source a project can use it to catch mistakes before anyone else sees them.
+
+For example, running `public-ready check ../some-repo` might report `fail emails notes.txt:4` if a private email address
+is still in a tracked file, or end with `READY` when every check passes.
+
 ## Quick start
 
 Install (Rust 1.100 or newer; not on crates.io yet), then check a repository:
