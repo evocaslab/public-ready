@@ -89,11 +89,12 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `backlog-files` | ported | no tracked `docs/backlog/B-*.md` item file |
 | `agent-integration` | ported | `skills/<repo>/SKILL.md` (name = folder, no `scripts/`, no fetch) and a README "Use with AI" section |
 | `ai-disclosure` | new | a README "How this is built" section that says how AI was used (names AI or an LLM) |
+| `community-files` | new | `SECURITY.md`, `CONTRIBUTING.md`, `SUPPORT.md`, `CODE_OF_CONDUCT.md`, a PR template and two issue forms that set `needs-triage`, with `blank_issues_enabled: false`; each the repo's own or from the owner's public `.github` repo; a public repo has private vulnerability reporting on; `unknown` when GitHub must answer and cannot (also `--offline`) |
 | `ommascan-scan` | ported | the scanner is wired into a workflow, hook, justfile or `just/*.just`; else `unknown` |
 | `public-profile` | ported | runs `--scanner` (`scan static --preset public`); any finding fails, a `vulnerable-by-design` registry lab is `ok`; `unknown` without `--scanner` and `--rules` |
 | `registry-plan` | ported | a `shared` registry entry with a description, and a license in each root manifest; `unknown` without `--registry` |
 | `github-description` | ported | the GitHub description is one real sentence, equal to the registry's; read through `gh api`; `unknown` when unreadable or `--offline` |
-| `github-settings` | ported | secret scanning, push protection, Dependabot alerts, protection or ruleset, SHA pinning; a private repo is judged on what it can carry; `unknown` when hidden or `--offline` |
+| `github-settings` | ported | secret scanning, push protection, Dependabot alerts, protection or ruleset, SHA pinning, and on a public repo approval of fork pull requests from all external contributors; a private repo is judged on what it can carry; `unknown` when hidden or `--offline` |
 | `docs-site` | ported | the page answers at the org docs site; a private repo needs a Pages deploy workflow; never fails for a public repo; `--offline` is `unknown` |
 
 Every check of the original script is ported. The registry files are read by a small line parser (`repos:` lists of scalar keys, quotes,
