@@ -102,3 +102,18 @@ jobs:
           else
             gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${TAG}" --notes-file "${notes_file}"
           fi
+
+  binaries:
+    # Per-target archives with SHA256SUMS and attestations, added to the release made above (the org's reusable
+    # workflow, evocaslab/.github README "Release kit"). No `binstall-check` while the crate is not on crates.io.
+    needs: release
+    permissions:
+      contents: write # upload the archives to the release
+      id-token: write # sign the attestations
+      attestations: write # store them
+    uses: evocaslab/.github/.github/workflows/rust-cli-release.yml@a4e91d449e681f01dae4a5aa90c1e1096aae0a30 # main
+    with:
+      bin: public-ready
+      package: evocaslab-public-ready
+      # Always hosted, whatever the variable RUNNER says: a public repo never uses a self-hosted runner.
+      runs-on: ubuntu-latest
