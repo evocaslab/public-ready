@@ -215,7 +215,14 @@ fn relative(repo: &Path, path: &Path) -> String {
 }
 
 /// (has a package, problems) for one `Cargo.toml`: a lib has a prefixed name, libs and bins are named explicitly.
-fn cargo_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec<String>) {
+///
+/// A `publish = false` (or inherited) library is internal and keeps its name, like in `package-names`.
+fn cargo_naming_problems(
+    repo: &Path,
+    manifest: &Path,
+    slug: &str,
+    inherited: Option<&toml::Value>,
+) -> (bool, Vec<String>) {
     let data = read_toml(manifest);
     let Some(package) = toml_table(&data, "package") else {
         return (false, Vec::new());
@@ -225,7 +232,8 @@ fn cargo_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec
     let place = relative(repo, manifest);
     let mut problems = Vec::new();
     let lib = toml_table(&data, "lib");
-    if folder.join("src").join("lib.rs").is_file() || lib.is_some() {
+    let private = unpublished(package.get("publish"), inherited);
+    if !private && (folder.join("src").join("lib.rs").is_file() || lib.is_some()) {
         if !prefixed(name, slug) {
             problems.push(format!("{place}: library `{name}` has no umbrella prefix"));
         } else if owner_prefixed(name, slug)
@@ -292,8 +300,13 @@ pub fn names(repo: &Path) -> io::Result<Outcome> {
     let library_repo = !has_bin_crate(&cargo);
     let mut found = false;
     let mut problems: Vec<String> = Vec::new();
+    let inherited = toml_table(&read_toml(&repo.join("Cargo.toml")), "workspace")
+        .and_then(|workspace| toml_table(workspace, "package"))
+        .and_then(|package| package.get("publish"))
+        .cloned();
     for manifest in cargo.iter().filter(|path| !in_variants(repo, path)) {
-        let (has, found_problems) = cargo_naming_problems(repo, manifest, &slug);
+        let (has, found_problems) =
+            cargo_naming_problems(repo, manifest, &slug, inherited.as_ref());
         found = found || has;
         problems.extend(found_problems.into_iter().filter(|problem| {
             library_repo || !(problem.contains("library") || problem.contains("[lib]"))
