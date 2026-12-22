@@ -25,6 +25,8 @@ ommascore-core = { version = "0.1.1", git = "https://github.com/evocaslab/ommasc
 serde_json = "1.0.154"
 # Line patterns of the checks; the crate has no look-around, so the e-mail check does its boundary tests in code.
 regex = "1.13.1"
+# `private-names` patterns: a deny-list uses look-around, which `regex` does not have.
+fancy-regex = "0.21.0"
 tempfile = "3.27.0"
 # Manifests (`package-names`, `names`) are read as TOML and JSON, the same documents Python's tomllib and json read.
 toml = "1.2.3"

@@ -1,18 +1,19 @@
 //! The command line: `public-ready check REPO [--private-names FILE] [--offline]`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::checks_remote::{LiveRemote, registry_entries};
 use crate::git::base_name;
+use crate::private_names::{DenyList, TreeOptions};
 use crate::{
-    Options, agent, descriptions, fresh_history, identity_leak, ommascore, render, run_checks,
-    verdict,
+    Options, agent, descriptions, fresh_history, identity_leak, ommascore, private_names, render,
+    run_checks, verdict,
 };
 
 /// What `check` prints.
@@ -94,6 +95,13 @@ pub enum Command {
         #[command(subcommand)]
         action: FreshAction,
     },
+    /// Find the names of a deny-list kept out of git; a hit shows `rule#N`, never the name. Exit 1 on a hit, 2 when
+    /// the list is missing, empty or invalid, or git fails.
+    PrivateNames {
+        /// What to search.
+        #[command(subcommand)]
+        action: NamesAction,
+    },
     /// Find commits whose name or e-mail leaks a machine, and clones whose own config sets `user.*`; without a
     /// subcommand it runs `check`. Exit 1 on any finding.
     IdentityLeak {
@@ -132,6 +140,61 @@ pub enum FreshAction {
         #[arg(long, value_name = "DIR", default_value = ".")]
         root: PathBuf,
     },
+}
+
+/// The `private-names` actions.
+#[derive(Debug, Subcommand)]
+pub enum NamesAction {
+    /// Hits in the tracked files and file names of each repo.
+    Tree {
+        /// Repo folders.
+        #[arg(required = true)]
+        repos: Vec<PathBuf>,
+        /// The deny-list.
+        #[command(flatten)]
+        list: DenyArg,
+        /// Read only the NUL-separated `name[TAB new name]` items on stdin.
+        #[arg(long)]
+        files_stdin: bool,
+        /// Drop the content hits the list's `exceptions` allow.
+        #[arg(long)]
+        apply_exceptions: bool,
+    },
+    /// Commits in any ref whose message or diff holds a hit.
+    History {
+        /// Repo folders.
+        #[arg(required = true)]
+        repos: Vec<PathBuf>,
+        /// The deny-list.
+        #[command(flatten)]
+        list: DenyArg,
+    },
+    /// For a commit hook: hits in the staged added lines and file names that the base ref does not hold.
+    Staged {
+        /// The repo's folder.
+        #[arg(default_value = ".")]
+        repo: PathBuf,
+        /// The deny-list.
+        #[command(flatten)]
+        list: DenyArg,
+        /// Lines and files this ref already holds are not new.
+        #[arg(long, default_value = "origin/main", value_name = "REF")]
+        base: String,
+    },
+    /// The number of rules in the list, never the names.
+    Rules {
+        /// The deny-list.
+        #[command(flatten)]
+        list: DenyArg,
+    },
+}
+
+/// The deny-list input.
+#[derive(Args, Debug)]
+pub struct DenyArg {
+    /// The deny-list (TOML: `names`, `patterns`, `exceptions`). Keep the file out of git.
+    #[arg(long, value_name = "FILE")]
+    pub deny_list: PathBuf,
 }
 
 /// The `identity-leak` actions.
@@ -229,6 +292,13 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
                 fresh_history::apply(repo, target, root, out, err)?
             }
         })),
+        Command::PrivateNames { action } => match run_names(action, out) {
+            Ok(code) => Ok(ExitCode::from(code)),
+            Err(error) => {
+                writeln!(err, "private-names: {error}")?;
+                Ok(ExitCode::from(2))
+            }
+        },
         Command::IdentityLeak { action } => {
             let default = LeakAction::Check {
                 repos: Vec::new(),
@@ -249,6 +319,86 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
             out,
         )?)),
     }
+}
+
+/// `private-names`: the hits, one line each; returns 1 when there is one.
+fn run_names(action: &NamesAction, out: &mut dyn Write) -> io::Result<u8> {
+    match action {
+        NamesAction::Tree {
+            repos,
+            list,
+            files_stdin,
+            apply_exceptions,
+        } => {
+            let deny = DenyList::read(&list.deny_list)?;
+            let only = if *files_stdin {
+                let items = io::read_to_string(io::stdin().lock())?;
+                Some(renames(&items))
+            } else {
+                None
+            };
+            let options = TreeOptions {
+                only,
+                apply_exceptions: *apply_exceptions,
+            };
+            report_repos(repos, "tree", out, |repo| {
+                private_names::tree_hits(repo, &deny, &options)
+            })
+        }
+        NamesAction::History { repos, list } => {
+            let deny = DenyList::read(&list.deny_list)?;
+            report_repos(repos, "history", out, |repo| {
+                private_names::history_hits(repo, &deny)
+            })
+        }
+        NamesAction::Staged { repo, list, base } => {
+            let deny = DenyList::read(&list.deny_list)?;
+            let hits = private_names::staged_hits(repo, &deny, base)?;
+            for hit in &hits {
+                writeln!(out, "{hit}")?;
+            }
+            Ok(u8::from(!hits.is_empty()))
+        }
+        NamesAction::Rules { list } => {
+            let deny = DenyList::read(&list.deny_list)?;
+            writeln!(
+                out,
+                "{} rule(s) in {}",
+                deny.rule_count(),
+                list.deny_list.display()
+            )?;
+            Ok(0)
+        }
+    }
+}
+
+/// The `--files-stdin` items: `name`, or `name TAB new name`, separated by NUL.
+fn renames(items: &str) -> BTreeMap<String, String> {
+    items
+        .split('\0')
+        .map(|item| item.split_once('\t').unwrap_or((item, "")))
+        .map(|(name, new)| (name.to_owned(), new.to_owned()))
+        .collect()
+}
+
+/// Every hit of each repo behind the folder's name, then the repo's count.
+fn report_repos(
+    repos: &[PathBuf],
+    label: &str,
+    out: &mut dyn Write,
+    scan: impl Fn(&Path) -> io::Result<Vec<String>>,
+) -> io::Result<u8> {
+    let mut found = false;
+    for repo in repos {
+        let hits = scan(repo)?;
+        let name = base_name(repo);
+        for hit in &hits {
+            writeln!(out, "{name}: {hit}")?;
+        }
+        writeln!(out, "{name}: {label} {} hit(s)", hits.len())?;
+        found |= !hits.is_empty();
+    }
+    Ok(u8::from(found))
 }
 
 /// What one `check` run writes: `--json`, or the `--format` one.

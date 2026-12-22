@@ -19,6 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+fancy-regex.workspace = true
 ommascore-core.workspace = true
 regex.workspace = true
 serde_json.workspace = true
