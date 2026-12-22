@@ -136,6 +136,25 @@ just dev-run descriptions evocaslab --registry ../registry
 - `descriptions [OWNER...] [--registry DIR]` lists every public repo (`gh repo list`) whose description is empty,
   generic, short or differs from the registry's; without owners it takes the registry's. Exit 1 on any bad one, 2 when
   an owner could not be read, else 0.
+- `private-names tree|history|staged|rules --deny-list FILE` searches for the names of your own deny-list: tracked files
+  and file names (`tree REPO...`), every ref's messages and diffs (`history REPO...`), or staged added lines that
+  `--base` (default `origin/main`) does not hold (`staged [REPO]`, for a commit hook). See [Deny-list](#deny-list).
+
+## Deny-list
+
+The `private-names` commands read one TOML file that stays on your machine:
+
+```toml
+names = ["Some Client"]                     # whole words, any case
+patterns = ['acme-[a-z]+']                  # regular expressions, any case; no look-around or backreferences
+[exceptions]
+"infra/services.yaml" = ["Some Client"]     # that file may hold that entry
+```
+
+A hit shows its rule as `rule#N` (names first, then patterns, from 1), never the name, so a report can be shared. Exit
+code: 0 no hit, 1 a hit, 2 when the list is missing, empty or invalid, or git fails. `tree --apply-exceptions` drops the
+content hits that `exceptions` allows (`staged` always does); `tree --files-stdin` reads only the NUL-separated
+`name[TAB new name]` items on stdin. Files over 2 MB and binary files are not read by `tree`.
 
 ## Private names
 

@@ -14,6 +14,7 @@ Commands
   public-ready check REPO [--offline] [--quick] [--registry DIR]    one line per check, then the verdict
   public-ready check REPO --json                                    the same result as one JSON document
   public-ready check REPO --format ommascore                        one OmmaScore check-result/1 record per check
+  public-ready private-names tree REPO --deny-list FILE             listed names in tracked files, as rule#N
   public-ready --help                                               every command and flag
 
 Choose --json or --format, not both: the pair is a usage error (exit 2). The keys below are those of --json.

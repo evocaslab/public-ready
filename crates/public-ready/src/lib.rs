@@ -23,6 +23,7 @@ pub mod fresh_history;
 pub mod git;
 pub mod identity_leak;
 pub mod ommascore;
+pub mod private_names;
 
 use std::fmt;
 use std::io;
