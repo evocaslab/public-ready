@@ -32,6 +32,5 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# `ommascore-core` is not on crates.io; only this git source, and only pinned by commit.
-allow-git = ["https://github.com/evocaslab/ommascore"]
+allow-git = []
 required-git-spec = "rev"
