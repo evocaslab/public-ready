@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] - 0.1.0, not yet tagged
 
+- New `private-names` commands (`tree`, `history`, `staged`, `rules`): search a repo, its history or its staged changes
+  for the names of a deny-list file that stays out of git; a hit never shows the name.
+
 - A release carries binary archives for Linux, macOS and Windows, with `SHA256SUMS` and build attestations.
 - New check `community-files` (25 lines now): security, contributing, support and conduct files, issue forms and a PR
   template (the repo's own or the owner's `.github` defaults), blank issues off, private vulnerability reporting.
