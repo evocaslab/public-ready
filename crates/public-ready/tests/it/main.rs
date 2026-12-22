@@ -22,3 +22,5 @@ mod common;
 mod history_identity;
 #[cfg(test)]
 mod ommascore;
+#[cfg(test)]
+mod private_names;
