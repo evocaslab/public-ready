@@ -146,7 +146,7 @@ The `private-names` commands read one TOML file that stays on your machine:
 
 ```toml
 names = ["Some Client"]                     # whole words, any case
-patterns = ['acme-[a-z]+']                  # regular expressions, any case; no look-around or backreferences
+patterns = ['acme-[a-z]+']                  # regular expressions, any case; look-around works
 [exceptions]
 "infra/services.yaml" = ["Some Client"]     # that file may hold that entry
 ```

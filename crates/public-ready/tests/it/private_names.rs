@@ -36,6 +36,8 @@ fn a_pattern_matches_anywhere_and_follows_the_names() {
     let list = deny("names = [\"zorblax\"]\npatterns = ['x-[a-z]+']");
     assert_eq!(list.scan("prex-ab"), [(1, 2)]);
     assert_eq!(list.rule_count(), 2);
+    let around = deny(r"patterns = ['(?<!un)zorblax(?!-ok)']");
+    assert_eq!(around.scan("unzorblax\nzorblax-ok\nZorblax here"), [(3, 1)]);
 }
 
 #[test]
@@ -46,7 +48,7 @@ fn a_bad_list_is_an_error_that_quotes_nothing() {
         "names = [1]",
         "secretname = [",
         "other = [\"x\"]",
-        "patterns = ['zorblax(?=x)']",
+        "patterns = ['zorblax(?=']",
     ] {
         let message = DenyList::parse(text).expect_err(text).to_string();
         assert!(

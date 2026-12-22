@@ -4,7 +4,7 @@
 //!
 //! ```toml
 //! names = ["Some Client"]                # matched case-insensitively, as whole words
-//! patterns = ['acme-[a-z]+']             # regular expressions, case-insensitive (no look-around)
+//! patterns = ['acme-[a-z]+']             # regular expressions, case-insensitive; look-around works
 //! [exceptions]
 //! "infra/services.yaml" = ["Some Client"] # that file may hold that entry
 //! ```
@@ -25,20 +25,23 @@ use regex::{Regex, RegexBuilder};
 /// Largest tracked file `tree` reads, in bytes.
 const MAX_FILE: u64 = 2_000_000;
 
-struct Rule {
-    regex: Regex,
+enum Rule {
     /// A `names` entry: a match inside a longer word does not count.
-    whole_word: bool,
+    Name(Regex),
+    /// A `patterns` entry; look-around and backreferences work.
+    Pattern(Box<fancy_regex::Regex>),
 }
 
 impl Rule {
     fn matches(&self, line: &str) -> bool {
-        if !self.whole_word {
-            return self.regex.is_match(line);
-        }
+        let regex = match self {
+            // A pattern that gives up (backtrack limit) counts as a hit: unknown is never a pass.
+            Self::Pattern(regex) => return regex.is_match(line).unwrap_or(true),
+            Self::Name(regex) => regex,
+        };
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let mut at = 0;
-        while let Some(found) = self.regex.find_at(line, at) {
+        while let Some(found) = regex.find_at(line, at) {
             let before = line
                 .get(..found.start())
                 .and_then(|s| s.chars().next_back());
@@ -109,16 +112,25 @@ fn strings(value: Option<&toml::Value>, key: &str) -> io::Result<Vec<String>> {
         .collect()
 }
 
-fn compile(source: &str, number: usize, whole_word: bool) -> io::Result<Rule> {
-    let regex = RegexBuilder::new(source)
+/// The error names the rule, never its text.
+fn broken(number: usize) -> io::Error {
+    invalid(format!("deny-list: rule#{number} does not compile"))
+}
+
+fn name_rule(name: &str, number: usize) -> io::Result<Rule> {
+    RegexBuilder::new(&regex::escape(&folded(name)))
         .case_insensitive(true)
         .build()
-        .map_err(|_error| {
-            invalid(format!(
-                "deny-list: rule#{number} does not compile (look-around and backreferences are not supported)"
-            ))
-        })?;
-    Ok(Rule { regex, whole_word })
+        .map(Rule::Name)
+        .map_err(|_error| broken(number))
+}
+
+fn pattern_rule(pattern: &str, number: usize) -> io::Result<Rule> {
+    fancy_regex::RegexBuilder::new(pattern)
+        .case_insensitive(true)
+        .build()
+        .map(|regex| Rule::Pattern(Box::new(regex)))
+        .map_err(|_error| broken(number))
 }
 
 impl DenyList {
@@ -142,11 +154,10 @@ impl DenyList {
         }
         let mut rules = Vec::new();
         for name in &names {
-            let source = regex::escape(&folded(name));
-            rules.push(compile(&source, rules.len() + 1, true)?);
+            rules.push(name_rule(name, rules.len() + 1)?);
         }
         for pattern in &patterns {
-            rules.push(compile(pattern, rules.len() + 1, false)?);
+            rules.push(pattern_rule(pattern, rules.len() + 1)?);
         }
         let entries: Vec<String> = names
             .iter()
