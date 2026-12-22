@@ -5,7 +5,7 @@ use std::fs;
 use std::process::Command;
 
 use crate::common::{SAFE_IDENTITY, git, make_repo};
-use public_ready::private_names::{DenyList, TreeOptions, history_hits, staged_hits, tree_hits};
+use public_ready::private_names::{DenyList, TreeOptions, history_hits, tree_hits};
 use tempfile::tempdir;
 
 fn deny(text: &str) -> DenyList {
@@ -109,16 +109,28 @@ fn staged_flags_only_what_the_base_does_not_hold() {
     );
     git(&repo, &["rm", "-q", "a.md"], SAFE_IDENTITY);
     git(&repo, &["commit", "-q", "-m", "gone"], SAFE_IDENTITY);
-    let list = deny(r#"names = ["zorblax"]"#);
+    let list = tmp.path().join("deny.toml");
+    fs::write(&list, r#"names = ["zorblax"]"#).expect("write the list");
     let stage = |text: &str| {
         fs::write(repo.join("a.md"), text).expect("write");
         git(&repo, &["add", "-A"], SAFE_IDENTITY);
-        staged_hits(&repo, &list, "origin/main").expect("staged")
+        // A hook that runs the tests exports its own index; the binary must read this repo's.
+        let out = Command::new(env!("CARGO_BIN_EXE_public-ready"))
+            .args(["private-names", "staged"])
+            .arg(&repo)
+            .arg("--deny-list")
+            .arg(&list)
+            .env_remove("GIT_INDEX_FILE")
+            // A foreign repository must not win over the folder named.
+            .env("GIT_DIR", tmp.path().join("elsewhere"))
+            .output()
+            .expect("the binary runs");
+        String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    assert_eq!(stage("owner: Zorblax\n"), Vec::<String>::new());
+    assert_eq!(stage("owner: Zorblax\n"), "");
     assert_eq!(
         stage("owner: Zorblax\n++new: Zorblax\n"),
-        ["a.md: added line rule#1"]
+        "a.md: added line rule#1\n"
     );
 }
 

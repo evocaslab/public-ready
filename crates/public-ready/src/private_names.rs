@@ -219,19 +219,18 @@ impl DenyList {
     }
 }
 
-/// A `git` command in `repo`. Outside a commit hook the `GIT_*` variables are dropped, so they cannot point git at
-/// another repository; `staged` keeps them, because a partial commit names its index there.
-fn git_command(repo: &Path, args: &[&str], keep_env: bool) -> Command {
+/// A `git` command in `repo`. The `GIT_*` variables are dropped, so a hook's `GIT_DIR` cannot point git at another
+/// repository; `staged` keeps `GIT_INDEX_FILE`, because a partial commit names its index there.
+fn git_command(repo: &Path, args: &[&str], keep_index: bool) -> Command {
     let mut command = Command::new("git");
     command.args(args).current_dir(repo);
-    if !keep_env {
-        let inherited: Vec<OsString> = std::env::vars_os()
-            .map(|(key, _)| key)
-            .filter(|key| key.to_string_lossy().starts_with("GIT_"))
-            .collect();
-        for key in inherited {
-            command.env_remove(key);
-        }
+    let inherited: Vec<OsString> = std::env::vars_os()
+        .map(|(key, _)| key)
+        .filter(|key| key.to_string_lossy().starts_with("GIT_"))
+        .filter(|key| !(keep_index && key == "GIT_INDEX_FILE"))
+        .collect();
+    for key in inherited {
+        command.env_remove(key);
     }
     command.env("GIT_NO_REPLACE_OBJECTS", "1");
     command
@@ -245,8 +244,8 @@ fn git_failed(args: &[&str], code: Option<i32>) -> io::Error {
     ))
 }
 
-fn git(repo: &Path, args: &[&str], keep_env: bool) -> io::Result<String> {
-    let output = git_command(repo, args, keep_env).output()?;
+fn git(repo: &Path, args: &[&str], keep_index: bool) -> io::Result<String> {
+    let output = git_command(repo, args, keep_index).output()?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
