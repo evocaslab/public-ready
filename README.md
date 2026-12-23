@@ -3,6 +3,9 @@
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
 publishes its whole history, so the checks read the history too.
 
+Status: experimental. No release is tagged yet (0.1.0 is not released), so checks and output may still change;
+[CHANGELOG.md](CHANGELOG.md) lists what changed.
+
 Documentation: <https://docs.evocaslab.com/public-ready/>.
 
 ## In plain words
@@ -77,7 +80,11 @@ report. It runs no scripts and downloads nothing; the `public-ready` binary must
 folder.
 
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). Who it is for: [docs/user-stories.md](docs/user-stories.md). Name,
-colours and voice: [docs/brand.md](docs/brand.md).
+colours and voice: [docs/brand.md](docs/brand.md). Why it is so: decision records, for example
+[unknown is never a pass](docs/decisions/0001-unknown-is-never-a-pass.md) ([all of them](docs/decisions/)).
+
+Report a vulnerability privately, never in a public issue: see the
+[security policy](https://github.com/evocaslab/.github/blob/HEAD/SECURITY.md).
 
 ## Checks
 
@@ -90,7 +97,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
 | `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
-| `names` | ported | prefixed library names, explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
+| `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |
