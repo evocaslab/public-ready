@@ -103,6 +103,37 @@ jobs:
             gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${TAG}" --notes-file "${notes_file}"
           fi
 
+  publish:
+    # crates.io. Runs only when the repo variable PUBLISH_CRATES is "true". The first release reads
+    # CARGO_REGISTRY_TOKEN from the environment `crates-io` (a trusted publisher can only be added to an existing
+    # crate); delete that secret afterwards and add the publisher (evocaslab/public-ready, release.yml, crates-io).
+    needs: release
+    if: vars.PUBLISH_CRATES == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write # OIDC token for crates.io trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain (pinned by rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Is this the first release (token set)
+        id: token
+        env:
+          FIRST_RELEASE_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: echo "use_secret=$([ -n "$FIRST_RELEASE_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        if: steps.token.outputs.use_secret == 'false'
+        id: auth
+      - name: Publish the crate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p evocaslab-public-ready
+
   binaries:
     # Per-target archives with SHA256SUMS and attestations, added to the release made above (the org's reusable
     # workflow, evocaslab/.github README "Release kit"). No `binstall-check` while the crate is not on crates.io.
