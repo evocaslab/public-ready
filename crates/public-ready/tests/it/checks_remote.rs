@@ -728,6 +728,22 @@ fn docs_site_public_not_answering_is_unknown() {
 }
 
 #[test]
+fn docs_site_with_unread_metadata_is_unknown_and_says_why() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/pages.yml", PAGES_DRAFT)]),
+        "demo-app",
+    );
+    let mut fake = Fake::unreadable();
+    fake.org_up = true;
+    let found = docs_site(&repo, &fake).expect("runs");
+    assert_eq!(found.state, State::Unknown);
+    assert!(found.detail.contains("not readable"), "{}", found.detail);
+    assert!(!found.detail.contains("no site yet"), "{}", found.detail);
+}
+
+#[test]
 fn ommascan_scan_still_sees_the_old_name() {
     let tmp = tempdir().expect("tempdir");
     let recipe = "q-bulwark:\n    bulwark scan static . --preset public\n";

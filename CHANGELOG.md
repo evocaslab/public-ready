@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] - 0.1.0, not yet tagged
 
+- `docs-site`: when the repo's GitHub metadata cannot be read (for example a rate limit), the line says so instead of
+  "no site yet"; the verdict stays `unknown`.
+
 - New `private-names` commands (`tree`, `history`, `staged`, `rules`): search a repo, its history or its staged changes
   for the names of a deny-list file that stays out of git; a hit never shows the name.
 
