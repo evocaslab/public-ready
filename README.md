@@ -3,6 +3,9 @@
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
 publishes its whole history, so the checks read the history too.
 
+Status: experimental. No release is tagged yet (0.1.0 is not released), so checks and output may still change;
+[CHANGELOG.md](CHANGELOG.md) lists what changed.
+
 Documentation: <https://docs.evocaslab.com/public-ready/>.
 
 ## In plain words
@@ -77,7 +80,11 @@ report. It runs no scripts and downloads nothing; the `public-ready` binary must
 folder.
 
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). Who it is for: [docs/user-stories.md](docs/user-stories.md). Name,
-colours and voice: [docs/brand.md](docs/brand.md).
+colours and voice: [docs/brand.md](docs/brand.md). Why it is so: decision records, for example
+[unknown is never a pass](docs/decisions/0001-unknown-is-never-a-pass.md) ([all of them](docs/decisions/)).
+
+Report a vulnerability privately, never in a public issue: see the
+[security policy](https://github.com/evocaslab/.github/blob/HEAD/SECURITY.md).
 
 ## Checks
 
