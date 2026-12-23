@@ -3,7 +3,9 @@
 User-visible changes to `public-ready`. Add a line under `Unreleased` in the commit that makes the change; a release
 renames that section to `## [<version>] - <date>`. Internal-only changes are not listed.
 
-## [Unreleased] - 0.1.0, not yet tagged
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
 
 - `docs-site`: when the repo's GitHub metadata cannot be read (for example a rate limit), the line says so instead of
   "no site yet"; the verdict stays `unknown`.
