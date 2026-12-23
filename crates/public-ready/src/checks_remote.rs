@@ -761,7 +761,7 @@ fn pages_workflow(repo: &Path) -> io::Result<Option<String>> {
 /// `unknown` while the org site itself does not answer (no repo could pass). A private repo on the free plan cannot
 /// serve Pages, so before the switch the check reads what the repo can hold: a Pages deploy workflow (in
 /// `.github/workflows/` or `.github/workflow-drafts/`) is `ok`, none is `fail`. A public repo whose page does not
-/// answer yet is `unknown` (the first deploy may still be running).
+/// answer yet is `unknown` (the first deploy may still be running), and so is a repo whose metadata cannot be read.
 pub fn docs_site(repo: &Path, remote: &dyn Remote) -> io::Result<Outcome> {
     let slug = slug_of(repo)?;
     let name = match &slug {
@@ -788,11 +788,17 @@ pub fn docs_site(repo: &Path, remote: &dyn Remote) -> io::Result<Outcome> {
             "{url}: {answer} (the org site and DNS are not up)"
         )));
     }
+    // An unread repo is not a public one: "no site yet" would send the reader after a deploy that cannot run.
     let private = match &slug {
-        Some(slug) => {
-            let (meta_status, meta) = remote.gh_get(&format!("repos/{slug}"));
-            meta_status == HTTP_OK && truthy(meta.as_ref().and_then(|found| found.get("private")))
-        }
+        Some(slug) => match repo_info(remote, slug) {
+            Ok(info) => truthy(info.get("private")),
+            Err(unread) => {
+                return Ok(Outcome::unknown(format!(
+                    "{url}: {answer}; {}, so private or public is not known",
+                    unread.detail
+                )));
+            }
+        },
         None => false,
     };
     if private {
