@@ -38,7 +38,7 @@ repos:
 
 -   repo: https://github.com/fsfe/reuse-tool
     # Every file has a licence and a copyright holder (REUSE.toml).
-    rev: v6.2.0
+    rev: v6.3.0
     hooks:
     -   id: reuse
 
