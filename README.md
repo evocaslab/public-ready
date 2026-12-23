@@ -92,7 +92,7 @@ Report a vulnerability privately, never in a public issue: see the
 | --- | --- | --- |
 | `private-paths` | ported | no private folder, absolute home path or listed private repo name in a tracked file |
 | `client-names` | new | no name from `--client-names` and no tailnet host in any patch, commit message, file name or tag, also on every ref of a mirror clone of `origin` (pull refs); `unknown` without the file, with `--offline` or when `origin` cannot be cloned |
-| `emails` | ported | no e-mail address outside the safe domains in tracked files or commit authors and committers |
+| `emails` | ported | no email address outside the safe domains in tracked files or commit authors and committers |
 | `license-readme` | ported | a LICENSE and a README that names the project |
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
@@ -136,7 +136,7 @@ just dev-run descriptions evocaslab --registry ../registry
   `REPO` is a folder, `owner/repo` or a bare name looked up under `--root/repos/*/`. Exit 1 on any refusal or failure.
 - `identity-leak [check|config] [REPO...] [--root DIR] [--host NAME...]` reads every `--root/repos/<owner>/<repo>` clone
   (and the root itself when no `REPO` is named). `check` prints `owner/repo: N` flagged commits and one indented line
-  per finding (a known host name, a host-like e-mail domain, a serial-like token); the known names are this machine's
+  per finding (a known host name, a host-like email domain, a serial-like token); the known names are this machine's
   host name, `--host`, and the ids and `hostnames:` of `--root/registry/shared/machines.yaml`. `config` lists clones
   whose own git config sets `user.*` and prints the command that removes it (it never edits). Exit 1 on any finding;
   with no subcommand it runs `check`.
@@ -175,6 +175,8 @@ repo never holds a real list, and without the flag that part of `private-paths` 
 
 `just q-fast` while editing, `just q-check` before calling it done. See [AGENTS.md](AGENTS.md).
 `just release <version> push` tags `v<version>` after the gate; changes are listed in [CHANGELOG.md](CHANGELOG.md).
+crates.io shows `README.registry.md`, a copy with absolute links: after a README or version change run
+`dossier registry --write` ([dossier](https://github.com/evocaslab/dossier)).
 
 ## How this is built
 

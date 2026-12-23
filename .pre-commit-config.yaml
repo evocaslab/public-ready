@@ -57,11 +57,16 @@ repos:
 
 -   repo: https://github.com/evocaslab/dossier
     # A story of docs/user-stories.md marked built must name tests that exist, and the Index must match.
-    rev: 6cff083cd1c38e8095ca2726ac36bb9dbaad9325 # frozen: v0.4.0
+    # README.registry.md (the readme crates.io shows) is current and has no relative link; after a README or
+    # version change: `dossier registry --write`.
+    rev: 5e5e867929dd35df14f7c1c9513810d527a18dbe # frozen: v0.5.0
     hooks:
     -   id: dossier
         name: user stories name existing tests
         args: [stories]
+    -   id: dossier
+        name: registry README is current
+        args: [registry]
 
 -   repo: local
     # Rust hooks (the gate runs the same commands itself): fmt and clippy on commit, the rest on push.
