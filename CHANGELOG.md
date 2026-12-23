@@ -3,7 +3,9 @@
 User-visible changes to `public-ready`. Add a line under `Unreleased` in the commit that makes the change; a release
 renames that section to `## [<version>] - <date>`. Internal-only changes are not listed.
 
-## [Unreleased] - 0.1.0, not yet tagged
+## [Unreleased]
+
+## [0.1.0] - 2026-12-23
 
 - New `private-names` commands (`tree`, `history`, `staged`, `rules`): search a repo, its history or its staged changes
   for the names of a deny-list file that stays out of git; a hit never shows the name.
