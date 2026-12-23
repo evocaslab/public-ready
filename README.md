@@ -90,7 +90,7 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
 | `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
-| `names` | ported | prefixed library names, explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
+| `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |

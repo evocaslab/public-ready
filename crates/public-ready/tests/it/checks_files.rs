@@ -350,6 +350,36 @@ fn names_wants_a_prefixed_library_with_an_explicit_lib_name() {
 }
 
 #[test]
+fn names_keeps_the_name_of_an_unpublished_library() {
+    let tmp = tempdir().expect("tempdir");
+    let lib = |manifest: &'static str| good_plus(&[("Cargo.toml", manifest), ("src/lib.rs", "")]);
+    let private = make_repo(
+        tmp.path(),
+        &lib("[package]\nname = \"widget\"\npublish = false\n"),
+        "widget",
+    );
+    let result = state_of(names(&private));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    // `publish.workspace = true` over a workspace that is unpublished counts the same.
+    let inherited = make_repo(
+        tmp.path(),
+        &lib(
+            "[workspace.package]\npublish = false\n[package]\nname = \"widget\"\npublish.workspace = true\n",
+        ),
+        "widget2",
+    );
+    let result = state_of(names(&inherited));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    // A published bare library still fails.
+    let public = make_repo(
+        tmp.path(),
+        &lib("[package]\nname = \"widget\"\n"),
+        "widget3",
+    );
+    assert_eq!(state_of(names(&public)).state, State::Fail);
+}
+
+#[test]
 fn names_checks_npm_names_and_skips_private_ones() {
     let tmp = tempdir().expect("tempdir");
     let files = good_plus(&[("package.json", "{\"name\": \"ui\", \"bin\": \"cli.js\"}")]);
