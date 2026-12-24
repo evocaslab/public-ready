@@ -133,12 +133,11 @@ fn package_versions_and_lock_files_are_not_emails() {
 }
 
 #[test]
-fn an_address_followed_by_a_dot_is_not_matched() {
-    // Same as the Python pattern: `(?![.\w-])` after the domain, so a sentence-final dot hides the address.
+fn an_address_at_the_end_of_a_sentence_is_matched() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("write {}.\n", mail("me", "mailbox.io"));
     let repo = make_repo(tmp.path(), &good_plus(&[("a.txt", &note)]), "demo-app");
-    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Fail);
 }
 
 #[test]
