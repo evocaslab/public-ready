@@ -315,25 +315,6 @@ fn names_checks_the_naming_rules() {
 }
 
 #[test]
-fn names_lets_a_private_library_keep_its_name() {
-    let tmp = tempdir().expect("tempdir");
-    let lib = |manifest: &'static str| good_plus(&[("Cargo.toml", manifest), ("src/lib.rs", "")]);
-    let private = make_repo(
-        tmp.path(),
-        &lib("[package]\nname = \"widget\"\npublish = false\n"),
-        "widget",
-    );
-    let result = state_of(names(&private));
-    assert_eq!(result.state, State::Ok, "{}", result.detail);
-    let public = make_repo(
-        tmp.path(),
-        &lib("[package]\nname = \"widget\"\n"),
-        "widget2",
-    );
-    assert_eq!(state_of(names(&public)).state, State::Fail);
-}
-
-#[test]
 fn names_wants_a_prefixed_library_with_an_explicit_lib_name() {
     let tmp = tempdir().expect("tempdir");
     let lib = |manifest: &'static str| good_plus(&[("Cargo.toml", manifest), ("src/lib.rs", "")]);
@@ -366,6 +347,36 @@ fn names_wants_a_prefixed_library_with_an_explicit_lib_name() {
         "widget4",
     );
     assert_eq!(state_of(names(&repo_prefixed)).state, State::Ok);
+}
+
+#[test]
+fn names_keeps_the_name_of_an_unpublished_library() {
+    let tmp = tempdir().expect("tempdir");
+    let lib = |manifest: &'static str| good_plus(&[("Cargo.toml", manifest), ("src/lib.rs", "")]);
+    let private = make_repo(
+        tmp.path(),
+        &lib("[package]\nname = \"widget\"\npublish = false\n"),
+        "widget",
+    );
+    let result = state_of(names(&private));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    // `publish.workspace = true` over a workspace that is unpublished counts the same.
+    let inherited = make_repo(
+        tmp.path(),
+        &lib(
+            "[workspace.package]\npublish = false\n[package]\nname = \"widget\"\npublish.workspace = true\n",
+        ),
+        "widget2",
+    );
+    let result = state_of(names(&inherited));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    // A published bare library still fails.
+    let public = make_repo(
+        tmp.path(),
+        &lib("[package]\nname = \"widget\"\n"),
+        "widget3",
+    );
+    assert_eq!(state_of(names(&public)).state, State::Fail);
 }
 
 #[test]

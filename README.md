@@ -3,6 +3,9 @@
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
 publishes its whole history, so the checks read the history too.
 
+Status: experimental. No release is tagged yet (0.1.0 is not released), so checks and output may still change;
+[CHANGELOG.md](CHANGELOG.md) lists what changed.
+
 Documentation: <https://docs.evocaslab.com/public-ready/>.
 
 ## In plain words
@@ -77,7 +80,11 @@ report. It runs no scripts and downloads nothing; the `public-ready` binary must
 folder.
 
 How it is built: [ARCHITECTURE.md](ARCHITECTURE.md). Who it is for: [docs/user-stories.md](docs/user-stories.md). Name,
-colours and voice: [docs/brand.md](docs/brand.md).
+colours and voice: [docs/brand.md](docs/brand.md). Why it is so: decision records, for example
+[unknown is never a pass](docs/decisions/0001-unknown-is-never-a-pass.md) ([all of them](docs/decisions/)).
+
+Report a vulnerability privately, never in a public issue: see the
+[security policy](https://github.com/evocaslab/.github/blob/HEAD/SECURITY.md).
 
 ## Checks
 
@@ -85,12 +92,12 @@ colours and voice: [docs/brand.md](docs/brand.md).
 | --- | --- | --- |
 | `private-paths` | ported | no private folder, absolute home path or listed private repo name in a tracked file |
 | `client-names` | new | no name from `--client-names` and no tailnet host in any patch, commit message, file name or tag, also on every ref of a mirror clone of `origin` (pull refs); `unknown` without the file, with `--offline` or when `origin` cannot be cloned |
-| `emails` | ported | no e-mail address outside the safe domains in tracked files or commit authors and committers |
+| `emails` | ported | no email address outside the safe domains in tracked files or commit authors and committers |
 | `license-readme` | ported | a LICENSE and a README that names the project |
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | no workflow runs on a self-hosted runner |
 | `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
-| `names` | ported | prefixed library names, explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
+| `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |
@@ -129,13 +136,32 @@ just dev-run descriptions evocaslab --registry ../registry
   `REPO` is a folder, `owner/repo` or a bare name looked up under `--root/repos/*/`. Exit 1 on any refusal or failure.
 - `identity-leak [check|config] [REPO...] [--root DIR] [--host NAME...]` reads every `--root/repos/<owner>/<repo>` clone
   (and the root itself when no `REPO` is named). `check` prints `owner/repo: N` flagged commits and one indented line
-  per finding (a known host name, a host-like e-mail domain, a serial-like token); the known names are this machine's
+  per finding (a known host name, a host-like email domain, a serial-like token); the known names are this machine's
   host name, `--host`, and the ids and `hostnames:` of `--root/registry/shared/machines.yaml`. `config` lists clones
   whose own git config sets `user.*` and prints the command that removes it (it never edits). Exit 1 on any finding;
   with no subcommand it runs `check`.
 - `descriptions [OWNER...] [--registry DIR]` lists every public repo (`gh repo list`) whose description is empty,
   generic, short or differs from the registry's; without owners it takes the registry's. Exit 1 on any bad one, 2 when
   an owner could not be read, else 0.
+- `private-names tree|history|staged|rules --deny-list FILE` searches for the names of your own deny-list: tracked files
+  and file names (`tree REPO...`), every ref's messages and diffs (`history REPO...`), or staged added lines that
+  `--base` (default `origin/main`) does not hold (`staged [REPO]`, for a commit hook). See [Deny-list](#deny-list).
+
+## Deny-list
+
+The `private-names` commands read one TOML file that stays on your machine:
+
+```toml
+names = ["Some Client"]                     # whole words, any case
+patterns = ['acme-[a-z]+']                  # regular expressions, any case; look-around works
+[exceptions]
+"infra/services.yaml" = ["Some Client"]     # that file may hold that entry
+```
+
+A hit shows its rule as `rule#N` (names first, then patterns, from 1), never the name, so a report can be shared. Exit
+code: 0 no hit, 1 a hit, 2 when the list is missing, empty or invalid, or git fails. `tree --apply-exceptions` drops the
+content hits that `exceptions` allows (`staged` always does); `tree --files-stdin` reads only the NUL-separated
+`name[TAB new name]` items on stdin. Files over 2 MB and binary files are not read by `tree`.
 
 ## Private names
 
@@ -149,6 +175,8 @@ repo never holds a real list, and without the flag that part of `private-paths` 
 
 `just q-fast` while editing, `just q-check` before calling it done. See [AGENTS.md](AGENTS.md).
 `just release <version> push` tags `v<version>` after the gate; changes are listed in [CHANGELOG.md](CHANGELOG.md).
+crates.io shows `README.registry.md`, a copy with absolute links: after a README or version change run
+`dossier registry --write` ([dossier](https://github.com/evocaslab/dossier)).
 
 ## How this is built
 

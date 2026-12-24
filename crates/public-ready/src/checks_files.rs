@@ -215,8 +215,6 @@ fn relative(repo: &Path, path: &Path) -> String {
 }
 
 /// (has a package, problems) for one `Cargo.toml`: a lib has a prefixed name, libs and bins are named explicitly.
-///
-/// A `publish = false` (or inherited) library is internal and keeps its name, like in `package-names`.
 fn cargo_naming_problems(
     repo: &Path,
     manifest: &Path,
@@ -232,8 +230,9 @@ fn cargo_naming_problems(
     let place = relative(repo, manifest);
     let mut problems = Vec::new();
     let lib = toml_table(&data, "lib");
-    let private = unpublished(package.get("publish"), inherited);
-    if !private && (folder.join("src").join("lib.rs").is_file() || lib.is_some()) {
+    // A `publish = false` internal library keeps its name (practices/public-repo-standard.md), as `package-names` does.
+    let internal = unpublished(package.get("publish"), inherited);
+    if !internal && (folder.join("src").join("lib.rs").is_file() || lib.is_some()) {
         if !prefixed(name, slug) {
             problems.push(format!("{place}: library `{name}` has no umbrella prefix"));
         } else if owner_prefixed(name, slug)

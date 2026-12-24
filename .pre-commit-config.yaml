@@ -38,7 +38,7 @@ repos:
 
 -   repo: https://github.com/fsfe/reuse-tool
     # Every file has a licence and a copyright holder (REUSE.toml).
-    rev: v6.2.0
+    rev: v6.3.0
     hooks:
     -   id: reuse
 
@@ -57,11 +57,16 @@ repos:
 
 -   repo: https://github.com/evocaslab/dossier
     # A story of docs/user-stories.md marked built must name tests that exist, and the Index must match.
-    rev: 4c586b3404e4a440ac471e948def53f5fd0df7ae # frozen: v0.3.0
+    # README.registry.md (the readme crates.io shows) is current and has no relative link; after a README or
+    # version change: `dossier registry --write`.
+    rev: 5e5e867929dd35df14f7c1c9513810d527a18dbe # frozen: v0.5.0
     hooks:
     -   id: dossier
         name: user stories name existing tests
         args: [stories]
+    -   id: dossier
+        name: registry README is current
+        args: [registry]
 
 -   repo: local
     # Rust hooks (the gate runs the same commands itself): fmt and clippy on commit, the rest on push.
@@ -79,7 +84,7 @@ repos:
         name: dev-flow
         entry: tierline check
         language: python
-        additional_dependencies: ["evocaslab-tierline==0.5.0"]
+        additional_dependencies: ["evocaslab-tierline==0.6.0"]
         pass_filenames: false
     -   id: rust-fmt
         name: cargo fmt

@@ -3,14 +3,22 @@
 User-visible changes to `public-ready`. Add a line under `Unreleased` in the commit that makes the change; a release
 renames that section to `## [<version>] - <date>`. Internal-only changes are not listed.
 
-## [Unreleased] - 0.1.0, not yet tagged
+## [Unreleased]
 
-- `names`: a `publish = false` internal library keeps its name (no umbrella prefix or `[lib]` name wanted), as `package-names` already did.
+## [0.1.0] - 2026-12-23
+
+- `docs-site`: when the repo's GitHub metadata cannot be read (for example a rate limit), the line says so instead of
+  "no site yet"; the verdict stays `unknown`.
+
+- New `private-names` commands (`tree`, `history`, `staged`, `rules`): search a repo, its history or its staged changes
+  for the names of a deny-list file that stays out of git; a hit never shows the name.
+
 - A release carries binary archives for Linux, macOS and Windows, with `SHA256SUMS` and build attestations.
 - New check `community-files` (25 lines now): security, contributing, support and conduct files, issue forms and a PR
   template (the repo's own or the owner's `.github` defaults), blank issues off, private vulnerability reporting.
 - `github-settings`: a public repo with Actions also needs approval for all external contributors' fork pull requests.
 - New check `ai-disclosure` (24 lines now): the README has a "How this is built" section that says how AI was used.
+- `names`: a library with `publish = false` (also inherited from the workspace) keeps its name, as in `package-names`.
 - `names`: a repo whose only manifests are private `package.json` files is `ok` (n.a.), no longer `unknown`.
 - Documentation is CC BY 4.0; the name and logo are reserved (`TRADEMARKS.md`); contributions need a sign-off.
 - New check `licensing` (23 lines now): the licence layout of a public tool repo; `unknown` without the `reuse` tool.

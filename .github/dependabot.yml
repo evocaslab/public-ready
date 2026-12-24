@@ -6,6 +6,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      # Our own packages skip the cooldown: a release is adopted the same day.
+      exclude:
+        - "ommascore-core"
     groups:
       minor-and-patch:
         applies-to: version-updates
@@ -20,3 +23,24 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      # Our own packages skip the cooldown: a release is adopted the same day.
+      exclude:
+        - "evocaslab/.github/.github/workflows/rust-cli-release.yml"
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      # Our own packages skip the cooldown: a release is adopted the same day.
+      exclude:
+        - "https://github.com/evocaslab/dossier"
+        - "https://github.com/evocaslab/pre-commit-just"
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: [minor, patch]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
