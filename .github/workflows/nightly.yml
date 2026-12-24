@@ -35,7 +35,7 @@ jobs:
       # Caches ~/.cargo and `target/`, so a run compiles only what changed.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Prebuilt binaries: compiling the two tools from source took about 280 of the job's 340 seconds.
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-nextest@0.9.149,cargo-deny@0.20.2
       - name: gate tools
