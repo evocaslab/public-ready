@@ -1,6 +1,7 @@
 # Brand source of truth for public-ready, a command-line tool of EvoCASLab. It carries the EvoCASLab umbrella colours
 # (forest-green accent, hologram-cyan glass) and has a DRAFT mark of its own. Prose and rules: ../docs/brand.md.
 schema: 1
+profile: cli
 
 languages:
   - {code: en, label: Eng, name: English}
