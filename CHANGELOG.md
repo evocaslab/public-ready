@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- `self-hosted`: a command flag such as `--deny-self-hosted-runners` in a workflow is no longer reported as a
+  self-hosted runner.
+
 ## [0.1.0] - 2026-12-23
 
 - `docs-site`: when the repo's GitHub metadata cannot be read (for example a rate limit), the line says so instead of
