@@ -139,7 +139,10 @@ fn a_tag_message_and_a_tagger_are_read() {
     let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
     assert_state(&text, "private-paths", "fail");
     assert_state(&text, "emails", "fail");
-    assert!(line(&text, "emails").contains("tag at"), "{text}");
+    assert!(
+        line(&text, "emails").contains("tagger (personal address)"),
+        "{text}"
+    );
     assert_nothing_repeated(&text);
 }
 

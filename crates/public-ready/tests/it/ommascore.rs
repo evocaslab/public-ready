@@ -7,7 +7,7 @@ use ommascore_core::{CheckResult, Outcome as Recorded};
 use public_ready::{CHECK_IDS, Outcome, QUICK_IDS, Row, ommascore};
 use tempfile::tempdir;
 
-use crate::common::{GOOD, make_repo};
+use crate::common::{FIXTURE_PRIVATE_NAME, GOOD, make_repo};
 
 fn run(args: &[&str], repo: &Path) -> Output {
     Command::new(env!("CARGO_BIN_EXE_public-ready"))
@@ -16,6 +16,13 @@ fn run(args: &[&str], repo: &Path) -> Output {
         .args(args)
         .output()
         .expect("the binary runs")
+}
+
+/// A names list with a made-up name: without one `private-paths` is unknown.
+fn names_list(tmp: &Path) -> String {
+    let list = tmp.join("names.txt");
+    std::fs::write(&list, format!("{FIXTURE_PRIVATE_NAME}\n")).expect("write the names list");
+    list.to_str().expect("utf-8 path").to_owned()
 }
 
 /// Every stdout line as a record; the library refuses unknown fields, so this is the shape test too.
@@ -79,7 +86,17 @@ fn one_record_per_check_in_output_order() {
 fn an_accepted_repo_exits_0() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
-    let out = run(&["--quick", "--format", "ommascore"], &repo);
+    let names = names_list(tmp.path());
+    let out = run(
+        &[
+            "--quick",
+            "--format",
+            "ommascore",
+            "--private-names",
+            &names,
+        ],
+        &repo,
+    );
     assert_eq!(records(&out).len(), QUICK_IDS.len());
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{err}");
@@ -92,7 +109,17 @@ fn an_accept_with_an_unknown_check_exits_2() {
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     // A README that is not UTF-8 cannot be read, so `license-readme` alone is unknown: coverage 80 %, still accepted.
     std::fs::write(repo.join("README.md"), [0xff]).expect("write README");
-    let out = run(&["--quick", "--format", "ommascore"], &repo);
+    let names = names_list(tmp.path());
+    let out = run(
+        &[
+            "--quick",
+            "--format",
+            "ommascore",
+            "--private-names",
+            &names,
+        ],
+        &repo,
+    );
     let unknown: Vec<String> = records(&out)
         .into_iter()
         .filter(|record| record.outcome == Recorded::Unknown)
