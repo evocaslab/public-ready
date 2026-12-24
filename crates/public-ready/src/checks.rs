@@ -221,7 +221,8 @@ pub fn license_readme(repo: &Path) -> io::Result<Outcome> {
 /// or repo variable set to a self-hosted label would send a public repo's pull requests to our machine.
 pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
     let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
-    let runner = pattern(r"(?i)runs-on:.*(self-hosted|vars\.RUNNER)|-\s*self-hosted\b")?;
+    // The second branch is a YAML list item only: a flag such as `--deny-self-hosted-runners` is not a runner.
+    let runner = pattern(r#"(?i)runs-on:.*(self-hosted|vars\.RUNNER)|^\s*-\s+["']?self-hosted\b"#)?;
     let flows: Vec<TrackedFile> = tracked_text(repo)?
         .into_iter()
         .filter(|file| workflow.is_match(&file.name))
