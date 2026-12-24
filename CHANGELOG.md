@@ -5,6 +5,23 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+Checks no longer say `ok` for what they did not look at. A repo that passed before can now turn red:
+
+- `private-paths` and `emails` read the whole history and every ref of `origin`: removed files, commit and tag
+  messages, ref names, identities and UTF-16 files. A home path, address or private name anywhere there is `fail`.
+- `private-paths` is `unknown` without a `--private-names` list, or with an empty one.
+- `private-paths`, `emails`, `client-names` and `history-secrets` are `unknown` on a shallow clone; the first three
+  also with `--offline` (when there is an `origin`) and for a file over 10 MB or unreadable.
+- `client-names` is `unknown` with an empty list or a name under 3 characters.
+- `emails`: an address at the end of a sentence, or in a file such as `clock.py` that was taken for a lock file, is
+  now `fail`.
+- `self-hosted`: any `runs-on` label that is not GitHub's (label lists and bare labels) is `fail`; a runner group,
+  an expression whose values are not in the job's matrix or a workflow that is not valid YAML is `unknown`.
+- `history-secrets` also scans commit and tag messages.
+- `package-names` is `unknown` for a manifest that does not parse, and no longer counts a name allowed by
+  `allowed-names.toml` as prefixed.
+- A private name, client name or personal address is cut out of every detail.
+
 ## [0.1.0] - 2026-12-23
 
 - `docs-site`: when the repo's GitHub metadata cannot be read (for example a rate limit), the line says so instead of

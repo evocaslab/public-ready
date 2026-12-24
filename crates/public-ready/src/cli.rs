@@ -44,8 +44,9 @@ pub enum Command {
     Check {
         /// The repo's folder.
         repo: PathBuf,
-        /// A file with one private repo name (`owner/repo`) per line; a name found in a tracked file fails
-        /// `private-paths`. Blank lines and lines starting with `#` are ignored. Keep the file out of git.
+        /// A file with one private repo name (`owner/repo`) per line; a name found in a tracked file or the history
+        /// fails `private-paths`, and without any name a clean one is `unknown`. Blank lines and lines starting with
+        /// `#` are ignored. Keep the file out of git.
         #[arg(long, value_name = "FILE")]
         private_names: Option<PathBuf>,
         /// A file with one client name per line (repo or display name); one found anywhere in the history, tags or
@@ -265,6 +266,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
                 rules: rules.clone(),
                 remote: None,
                 quick: *quick,
+                mirrored: None,
             },
             out,
             err,

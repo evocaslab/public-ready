@@ -10,10 +10,9 @@ use std::path::Path;
 
 use regex::Regex;
 
-use crate::Outcome;
-use crate::git::{
-    TrackedFile, base_name, identity_domains, lines_matching, pattern, slug_of, tracked_text,
-};
+use crate::git::{base_name, identity_domains, pattern, slug_of};
+use crate::scan::{self, Spot, judged, tracked_read};
+use crate::{Options, Outcome};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
 const MAX_SHOWN: usize = 5;
@@ -62,41 +61,131 @@ pub(crate) fn shown(hits: &[String]) -> String {
     format!("{}{extra}", first.join(", "))
 }
 
-/// No private folder, absolute home path or private repo name in a tracked file.
-///
-/// `private_names` (lower-case `owner/repo`, from the `--private-names` file) is the only source of names; with
-/// none, only the folder and home-path parts run.
-pub fn private_paths(repo: &Path, private_names: &[String]) -> io::Result<Outcome> {
-    let files = tracked_text(repo)?;
-    // `[/]` keeps this source line from matching its own pattern.
-    let folder = pattern(r"registry[/]private")?;
-    let home = pattern(r"(?:/home/[a-z][\w.-]*/|/Users/[A-Za-z][\w.-]*/|[A-Z]:\\Users\\)")?;
-    let mut hits: Vec<String> = lines_matching(&files, &folder)
-        .into_iter()
-        .map(|hit| format!("{hit} (private folder)"))
-        .collect();
-    hits.extend(
-        lines_matching(&files, &home)
-            .into_iter()
-            .map(|hit| format!("{hit} (home path)")),
-    );
-    let names: BTreeSet<String> = private_names
-        .iter()
-        .map(|name| name.to_lowercase())
-        .collect();
-    for name in &names {
-        let literal = pattern(&format!("(?i){}", regex::escape(name)))?;
+/// The rules of `private-paths`.
+struct PathRules {
+    folder: Regex,
+    home: Regex,
+    names: Option<Regex>,
+}
+
+impl PathRules {
+    fn new(private_names: &[String]) -> io::Result<Self> {
+        let names: BTreeSet<String> = private_names
+            .iter()
+            .map(|name| regex::escape(&name.to_lowercase()))
+            .filter(|name| !name.is_empty())
+            .collect();
+        let names = if names.is_empty() {
+            None
+        } else {
+            let any: Vec<String> = names.into_iter().collect();
+            Some(pattern(&format!("(?i){}", any.join("|")))?)
+        };
+        Ok(Self {
+            // `[/]` keeps this source line from matching its own pattern.
+            folder: pattern(r"registry[/]private")?,
+            home: pattern(r"(?:/home/[a-z][\w.-]*/|/Users/[A-Za-z][\w.-]*/|[A-Z]:\\Users\\)")?,
+            names,
+        })
+    }
+
+    fn found(&self, line: &str) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        if self.folder.is_match(line) {
+            found.push("private folder");
+        }
+        if self.home.is_match(line) {
+            found.push("home path");
+        }
+        if self
+            .names
+            .as_ref()
+            .is_some_and(|names| names.is_match(line))
+        {
+            found.push("private repo name");
+        }
+        found
+    }
+}
+
+/// `path:line (rule)` in the tracked files, a path that itself holds a finding left out.
+fn tree_hits(
+    files: &[crate::git::TrackedFile],
+    found: &dyn Fn(&str, &str) -> Vec<&'static str>,
+) -> Vec<String> {
+    let mut hits = Vec::new();
+    for file in files {
+        let named = found(&file.name, &file.name);
+        let shown = if named.is_empty() {
+            file.name.as_str()
+        } else {
+            "a tracked file"
+        };
         hits.extend(
-            lines_matching(&files, &literal)
-                .into_iter()
-                .map(|hit| format!("{hit} (private repo name)")),
+            named
+                .iter()
+                .map(|what| format!("{shown}: file name ({what})")),
+        );
+        for (index, line) in file.text.lines().enumerate() {
+            hits.extend(
+                found(&file.name, line)
+                    .into_iter()
+                    .map(|what| format!("{shown}:{} ({what})", index + 1)),
+            );
+        }
+    }
+    hits
+}
+
+/// The gap of tracked files that could not be read.
+fn unread_gap(unread: &[String]) -> Option<String> {
+    (!unread.is_empty()).then(|| {
+        format!(
+            "{} tracked file(s) not read (over 10 MB, missing or unreadable): {}",
+            unread.len(),
+            shown(unread)
+        )
+    })
+}
+
+/// What an `ok` covers.
+fn scope(quick: bool) -> &'static str {
+    if quick {
+        " (history not read: --quick)"
+    } else {
+        ", history and origin clean"
+    }
+}
+
+/// No private folder, absolute home path or private repo name in a tracked file or anywhere in the history.
+///
+/// `options.private_names` (from the `--private-names` file) is the only source of names; with none, only the folder
+/// and home-path parts run and a clean result is `unknown`.
+pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
+    let rules = PathRules::new(&options.private_names)?;
+    let (files, unread) = tracked_read(repo)?;
+    let tree = tree_hits(&files, &|_, line| rules.found(line));
+    let history = if options.quick {
+        None
+    } else {
+        Some(scan::published(repo, options, true, &|_, line| {
+            rules.found(line)
+        })?)
+    };
+    let mut gaps: Vec<String> = unread_gap(&unread).into_iter().collect();
+    if rules.names.is_none() {
+        gaps.push(
+            "no private names (--private-names is missing or empty): they were not looked for"
+                .to_owned(),
         );
     }
-    if hits.is_empty() {
-        Ok(Outcome::ok(format!("{} tracked files clean", files.len())))
-    } else {
-        Ok(Outcome::fail(shown(&hits)))
-    }
+    Ok(judged(&tree, history, gaps, || {
+        format!(
+            "{} tracked files clean{}",
+            files.len(),
+            scope(options.quick)
+        )
+    }))
 }
 
 /// Whether `domain` is outside the safe e-mail domains.
@@ -126,29 +215,73 @@ fn has_unsafe_email(line: &str, email: &Regex) -> bool {
             .and_then(|head| head.chars().next_back());
         let after = line.get(whole.end()..).and_then(|tail| tail.chars().next());
         let blocked_before = before.is_some_and(|c| is_word(c) || "\\.+-".contains(c));
-        let blocked_after = after.is_some_and(|c| is_word(c) || c == '.' || c == '-');
+        // A dot continues the domain only before a word character: a sentence may end in an address.
+        let dotted = after == Some('.')
+            && line
+                .get(whole.end() + 1..)
+                .and_then(|tail| tail.chars().next())
+                .is_some_and(is_word);
+        let blocked_after = dotted || after.is_some_and(|c| is_word(c) || c == '-');
         !blocked_before && !blocked_after && unsafe_domain(&domain.as_str().to_lowercase())
     })
 }
 
-/// Whether a path is a lock file (`Cargo.lock`, `package-lock.json`, `uv.lock`).
+/// Whether a path is a lock file (`Cargo.lock`, `uv.lock`, `package-lock.json`).
 fn is_lock_file(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
-    base.contains("lock") && base.chars().all(|c| is_word(c) || c == '.' || c == '-')
+    Path::new(base)
+        .extension()
+        .is_some_and(|extension| extension == "lock")
+        || matches!(
+            base,
+            "package-lock.json" | "npm-shrinkwrap.json" | "pnpm-lock.yaml" | "bun.lockb"
+        )
 }
 
-/// No personal e-mail address in a tracked file or in the commit authors and committers.
-pub fn emails(repo: &Path) -> io::Result<Outcome> {
-    let email = pattern(r"[\w.+-]+@([A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")?;
-    let files = tracked_text(repo)?;
-    let mut hits: Vec<String> = Vec::new();
-    for file in files.iter().filter(|file| !is_lock_file(&file.name)) {
-        for (index, line) in file.text.lines().enumerate() {
-            if has_unsafe_email(line, &email) {
-                hits.push(format!("{}:{}", file.name, index + 1));
-            }
+fn email_pattern() -> io::Result<Regex> {
+    pattern(r"[\w.+-]+@([A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+}
+
+/// Whether `name <address>` holds one outside the safe domains, or none with a domain.
+fn unsafe_identity(identity: &str, email: &Regex) -> bool {
+    let (name, address) = identity.rsplit_once('<').unwrap_or((identity, ""));
+    let address = address.trim_end_matches('>');
+    let domain = address
+        .rsplit_once('@')
+        .map_or_else(|| "(none)".to_owned(), |(_, domain)| domain.to_lowercase());
+    unsafe_domain(&domain) || has_unsafe_email(name, email)
+}
+
+/// No personal address in a tracked file or anywhere in the history: patches, messages, tags, names of files
+/// and refs, authors, committers and taggers.
+pub fn emails(repo: &Path, options: &Options) -> io::Result<Outcome> {
+    let email = email_pattern()?;
+    let found = |path: &str, line: &str| -> Vec<&'static str> {
+        if !is_lock_file(path) && has_unsafe_email(line, &email) {
+            vec!["personal address"]
+        } else {
+            Vec::new()
         }
-    }
+    };
+    let (files, unread) = tracked_read(repo)?;
+    let tree = tree_hits(&files, &found);
+    let history = if options.quick {
+        None
+    } else {
+        Some(scan::published(
+            repo,
+            options,
+            true,
+            &|spot, line| match spot {
+                Spot::Identity if unsafe_identity(line, &email) => vec!["personal address"],
+                Spot::Identity => Vec::new(),
+                Spot::Content(path) => found(path, line),
+                Spot::Message | Spot::TagMessage | Spot::RefName | Spot::FileName => {
+                    found("", line)
+                }
+            },
+        )?)
+    };
     let bad = identity_domains(repo)?
         .into_iter()
         .filter(|domain| unsafe_domain(domain))
@@ -159,16 +292,44 @@ pub fn emails(repo: &Path) -> io::Result<Outcome> {
             "{bad} commit identity domain(s) outside the safe list (branches, tags, origin: see `%ae` in git log)"
         ));
     }
-    if !hits.is_empty() {
-        problems.push(shown(&hits));
+    problems.extend(tree);
+    let gaps = unread_gap(&unread).into_iter().collect();
+    Ok(judged(&problems, history, gaps, || {
+        format!(
+            "tracked files and commit identities use safe domains only{}",
+            scope(options.quick)
+        )
+    }))
+}
+
+/// `detail` without any private name, client name or personal address, so no finding repeats one.
+pub(crate) fn redacted(detail: &str, options: &Options) -> String {
+    let mut wanted: Vec<String> = options
+        .private_names
+        .iter()
+        .filter(|name| !name.is_empty())
+        .map(|name| regex::escape(name))
+        .collect();
+    wanted.extend(
+        options
+            .client_names
+            .iter()
+            .flatten()
+            .filter(|name| name.len() >= 4)
+            .map(|name| format!(r"\b{}\b", regex::escape(name))),
+    );
+    let mut text = detail.to_owned();
+    if !wanted.is_empty()
+        && let Ok(names) = pattern(&format!("(?i){}", wanted.join("|")))
+    {
+        text = names.replace_all(&text, "[redacted]").into_owned();
     }
-    if problems.is_empty() {
-        Ok(Outcome::ok(
-            "tracked files and commit identities use safe domains only",
-        ))
-    } else {
-        Ok(Outcome::fail(problems.join("; ")))
+    if let Ok(email) = email_pattern()
+        && has_unsafe_email(&text, &email)
+    {
+        text = email.replace_all(&text, "[redacted address]").into_owned();
     }
+    text
 }
 
 /// Lower-case a name and drop `-`, `_` and white space, so `Demo App`, `demo-app` and `demo_app` compare equal.
@@ -212,27 +373,5 @@ pub fn license_readme(repo: &Path) -> io::Result<Outcome> {
             Ok(Outcome::ok(format!("{license} and {readme}")))
         }
         _ => Ok(Outcome::fail(problems.join("; "))),
-    }
-}
-
-/// No workflow targets a self-hosted runner.
-///
-/// Also the `vars.RUNNER` indirection private repos use (`runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`): an org
-/// or repo variable set to a self-hosted label would send a public repo's pull requests to our machine.
-pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
-    let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
-    let runner = pattern(r"(?i)runs-on:.*(self-hosted|vars\.RUNNER)|-\s*self-hosted\b")?;
-    let flows: Vec<TrackedFile> = tracked_text(repo)?
-        .into_iter()
-        .filter(|file| workflow.is_match(&file.name))
-        .collect();
-    let hits = lines_matching(&flows, &runner);
-    if hits.is_empty() {
-        Ok(Outcome::ok(format!(
-            "{} workflow(s), none self-hosted",
-            flows.len()
-        )))
-    } else {
-        Ok(Outcome::fail(shown(&hits)))
     }
 }

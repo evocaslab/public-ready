@@ -1,0 +1,260 @@
+//! `self-hosted`: every job's `runs-on` in every workflow names a GitHub-hosted runner.
+//!
+//! The workflow is read as YAML (`saphyr-parser`, for the line numbers). A label that is not one of GitHub's is a
+//! failure, because a self-hosted runner can be asked for by any label of its own. What cannot be told from the file
+//! (a runner group, an expression that is not a list in the job's matrix, invalid YAML) is `unknown`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
+
+use regex::Regex;
+use saphyr_parser::{Event, Parser};
+
+use crate::Outcome;
+use crate::checks::shown;
+use crate::git::{lines_matching, pattern};
+use crate::scan::tracked_read;
+
+/// Deeper nesting than a workflow ever has; the reader stops there.
+const MAX_DEPTH: usize = 64;
+
+/// A YAML value with the line it starts on.
+#[derive(Clone, Debug)]
+struct Node {
+    line: usize,
+    value: Value,
+}
+
+#[derive(Clone, Debug)]
+enum Value {
+    Scalar(String),
+    Seq(Vec<Node>),
+    Map(Vec<(String, Node)>),
+}
+
+impl Node {
+    fn get(&self, key: &str) -> Option<&Self> {
+        match &self.value {
+            Value::Map(entries) => entries
+                .iter()
+                .find(|(found, _)| found == key)
+                .map(|(_, node)| node),
+            Value::Scalar(_) | Value::Seq(_) => None,
+        }
+    }
+}
+
+struct Reader<'a> {
+    events: Parser<'a, saphyr_parser::StrInput<'a>>,
+    anchors: BTreeMap<usize, Node>,
+}
+
+impl Reader<'_> {
+    /// The next event and its line; `None` at a YAML error.
+    fn event(&mut self) -> Option<(Event<'_>, usize)> {
+        let (event, span) = self.events.next()?.ok()?;
+        Some((event, span.start.line()))
+    }
+
+    /// The node that starts with `event`.
+    fn node(&mut self, event: Event<'_>, line: usize, depth: usize) -> Option<Node> {
+        if depth > MAX_DEPTH {
+            return None;
+        }
+        let (value, anchor) = match event {
+            Event::Scalar(text, _, anchor, _) => (Value::Scalar(text.into_owned()), anchor),
+            Event::Alias(anchor) => return self.anchors.get(&anchor).cloned(),
+            Event::SequenceStart(anchor, _) => {
+                let mut items = Vec::new();
+                loop {
+                    let (event, line) =
+                        self.events.next()?.ok().map(|(e, s)| (e, s.start.line()))?;
+                    if matches!(event, Event::SequenceEnd) {
+                        break;
+                    }
+                    items.push(self.node(event, line, depth + 1)?);
+                }
+                (Value::Seq(items), anchor)
+            }
+            Event::MappingStart(anchor, _) => {
+                let mut entries = Vec::new();
+                loop {
+                    let (event, line) =
+                        self.events.next()?.ok().map(|(e, s)| (e, s.start.line()))?;
+                    if matches!(event, Event::MappingEnd) {
+                        break;
+                    }
+                    let key = match self.node(event, line, depth + 1)?.value {
+                        Value::Scalar(key) => key,
+                        Value::Seq(_) | Value::Map(_) => String::new(),
+                    };
+                    let (event, line) =
+                        self.events.next()?.ok().map(|(e, s)| (e, s.start.line()))?;
+                    entries.push((key, self.node(event, line, depth + 1)?));
+                }
+                (Value::Map(entries), anchor)
+            }
+            _ => return None,
+        };
+        let node = Node { line, value };
+        if anchor > 0 {
+            self.anchors.insert(anchor, node.clone());
+        }
+        Some(node)
+    }
+}
+
+/// The first document of `text`; `None` when it is not YAML.
+fn parse(text: &str) -> Option<Node> {
+    let mut reader = Reader {
+        events: Parser::new_from_str(text),
+        anchors: BTreeMap::new(),
+    };
+    loop {
+        match reader.events.next()?.ok()? {
+            (Event::StreamStart | Event::DocumentStart(_), _) => {}
+            (event, span) => return reader.node(event, span.start.line(), 0),
+        }
+    }
+}
+
+/// What one job's `runs-on` was found to be.
+struct Judge<'a> {
+    hosted: Regex,
+    matrix: Regex,
+    file: &'a str,
+    bad: BTreeSet<String>,
+    unsure: BTreeSet<String>,
+}
+
+impl Judge<'_> {
+    fn bad(&mut self, line: usize, why: &str) {
+        self.bad.insert(format!("{}:{line} ({why})", self.file));
+    }
+
+    fn unsure(&mut self, line: usize, why: &str) {
+        self.unsure.insert(format!("{}:{line} ({why})", self.file));
+    }
+
+    fn runs_on(&mut self, node: &Node, job: &Node, from_matrix: bool) {
+        match &node.value {
+            Value::Scalar(label) => self.label(label, node.line, job, from_matrix),
+            Value::Seq(items) => {
+                for item in items {
+                    self.runs_on(item, job, from_matrix);
+                }
+            }
+            Value::Map(_) => {
+                if let Some(labels) = node.get("labels") {
+                    self.runs_on(labels, job, from_matrix);
+                }
+                if node.get("group").is_some() {
+                    self.unsure(node.line, "a runner group");
+                } else if node.get("labels").is_none() {
+                    self.unsure(node.line, "a runs-on that names no label");
+                }
+            }
+        }
+    }
+
+    fn label(&mut self, label: &str, line: usize, job: &Node, from_matrix: bool) {
+        let label = label.trim();
+        let lower = label.to_lowercase();
+        if lower.contains("self-hosted") {
+            self.bad(line, "self-hosted");
+        } else if lower.contains("vars.runner") {
+            self.bad(line, "the RUNNER variable");
+        } else if label.contains("${{") {
+            let key = self
+                .matrix
+                .captures(label)
+                .and_then(|found| found.get(1))
+                .map(|key| key.as_str().to_owned());
+            let values = key.map(|key| matrix_values(job, &key)).unwrap_or_default();
+            if from_matrix || values.is_empty() {
+                self.unsure(line, "an expression whose values are not in the file");
+            }
+            for value in values {
+                self.runs_on(value, job, true);
+            }
+        } else if !self.hosted.is_match(&lower) {
+            self.bad(line, "not a GitHub-hosted label");
+        }
+    }
+}
+
+/// Every value `matrix.<key>` can take: the list under `key` and the `include` entries.
+fn matrix_values<'a>(job: &'a Node, key: &str) -> Vec<&'a Node> {
+    let Some(matrix) = job.get("strategy").and_then(|node| node.get("matrix")) else {
+        return Vec::new();
+    };
+    let mut values = Vec::new();
+    match matrix.get(key).map(|node| (node, &node.value)) {
+        Some((_, Value::Seq(items))) => values.extend(items),
+        Some((node, _)) => values.push(node),
+        None => {}
+    }
+    if let Some(Value::Seq(entries)) = matrix.get("include").map(|node| &node.value) {
+        values.extend(entries.iter().filter_map(|entry| entry.get(key)));
+    }
+    values
+}
+
+/// No workflow targets a self-hosted runner.
+///
+/// Also the `vars.RUNNER` indirection private repos use (`runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`): an org
+/// or repo variable set to a self-hosted label would send a public repo's pull requests to our machine.
+pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
+    let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
+    let (files, unread) = tracked_read(repo)?;
+    let flows: Vec<_> = files
+        .into_iter()
+        .filter(|file| workflow.is_match(&file.name))
+        .collect();
+    let hosted = pattern(
+        r"^(ubuntu|windows|macos)-(latest|slim|[0-9]{1,4}(\.[0-9]{2})?)(-(arm|arm64|intel|large|xlarge|vs[0-9]{4}))*$",
+    )?;
+    let matrix = pattern(r"^\$\{\{\s*matrix\.([A-Za-z_][\w-]*)\s*\}\}$")?;
+    let listed = pattern(r"(?i)-\s*self-hosted\b")?;
+    let mut bad: BTreeSet<String> = lines_matching(&flows, &listed)
+        .into_iter()
+        .map(|hit| format!("{hit} (self-hosted)"))
+        .collect();
+    let mut unsure: BTreeSet<String> = unread
+        .into_iter()
+        .filter(|name| workflow.is_match(name))
+        .map(|name| format!("{name} (not read)"))
+        .collect();
+    for file in &flows {
+        let Some(root) = parse(&file.text) else {
+            unsure.insert(format!("{} (not valid YAML)", file.name));
+            continue;
+        };
+        let mut judge = Judge {
+            hosted: hosted.clone(),
+            matrix: matrix.clone(),
+            file: &file.name,
+            bad: BTreeSet::new(),
+            unsure: BTreeSet::new(),
+        };
+        if let Some(Value::Map(jobs)) = root.get("jobs").map(|node| &node.value) {
+            for (_, job) in jobs {
+                if let Some(runs_on) = job.get("runs-on") {
+                    judge.runs_on(runs_on, job, false);
+                }
+            }
+        }
+        bad.append(&mut judge.bad);
+        unsure.append(&mut judge.unsure);
+    }
+    let bad: Vec<String> = bad.into_iter().collect();
+    let unsure: Vec<String> = unsure.into_iter().collect();
+    Ok(if !bad.is_empty() {
+        Outcome::fail(shown(&bad))
+    } else if !unsure.is_empty() {
+        Outcome::unknown(format!("cannot tell the runner: {}", shown(&unsure)))
+    } else {
+        Outcome::ok(format!("{} workflow(s), none self-hosted", flows.len()))
+    })
+}

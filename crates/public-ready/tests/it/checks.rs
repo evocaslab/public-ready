@@ -6,16 +6,31 @@ use crate::common::{
     FIXTURE_PRIVATE_NAME, GOOD, SAFE_IDENTITY, git, good_plus, home_path, mail, make_repo,
     make_repo_as, private_folder,
 };
-use public_ready::State;
-use public_ready::checks::{emails, license_readme, private_paths, self_hosted};
+use public_ready::checks::{emails, license_readme, private_paths};
+use public_ready::runners::self_hosted;
+use public_ready::{Options, State};
 use tempfile::tempdir;
+
+/// The tracked files and commit identities only, so no test reads the network.
+fn quick(private_names: &[&str]) -> Options {
+    Options {
+        private_names: private_names.iter().map(|&name| name.to_owned()).collect(),
+        quick: true,
+        ..Options::default()
+    }
+}
 
 #[test]
 fn clean_repo_passes_the_ported_checks() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
-    assert_eq!(private_paths(&repo, &[]).expect("runs").state, State::Ok);
-    assert_eq!(emails(&repo).expect("runs").state, State::Ok);
+    assert_eq!(
+        private_paths(&repo, &quick(&[FIXTURE_PRIVATE_NAME]))
+            .expect("runs")
+            .state,
+        State::Ok
+    );
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
     assert_eq!(license_readme(&repo).expect("runs").state, State::Ok);
     assert_eq!(self_hosted(&repo).expect("runs").state, State::Ok);
 }
@@ -25,7 +40,7 @@ fn private_folder_and_home_path_fail() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("see {}\nrun {}\n", private_folder(), home_path());
     let repo = make_repo(tmp.path(), &good_plus(&[("docs/a.md", &note)]), "demo-app");
-    let result = private_paths(&repo, &[]).expect("runs");
+    let result = private_paths(&repo, &quick(&[])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(
         result.detail.contains("docs/a.md:1 (private folder)"),
@@ -44,9 +59,12 @@ fn private_repo_name_fails_only_with_the_list() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("forked from {}\n", FIXTURE_PRIVATE_NAME.to_uppercase());
     let repo = make_repo(tmp.path(), &good_plus(&[("NOTES.md", &note)]), "demo-app");
-    // Without the list the name means nothing to the tool.
-    assert_eq!(private_paths(&repo, &[]).expect("runs").state, State::Ok);
-    let result = private_paths(&repo, &[FIXTURE_PRIVATE_NAME.to_owned()]).expect("runs");
+    // Without the list the name means nothing to the tool, and nothing is proven.
+    assert_eq!(
+        private_paths(&repo, &quick(&[])).expect("runs").state,
+        State::Unknown
+    );
+    let result = private_paths(&repo, &quick(&[FIXTURE_PRIVATE_NAME])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(
         result.detail.contains("NOTES.md:1 (private repo name)"),
@@ -62,7 +80,7 @@ fn many_hits_are_counted() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("{}\n", home_path()).repeat(7);
     let repo = make_repo(tmp.path(), &good_plus(&[("a.md", &note)]), "demo-app");
-    let result = private_paths(&repo, &[]).expect("runs");
+    let result = private_paths(&repo, &quick(&[])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(result.detail.ends_with("(+2 more)"), "{}", result.detail);
 }
@@ -75,7 +93,7 @@ fn personal_email_in_file_fails_but_noreply_passes() {
         mail("me", "mailbox.io")
     );
     let repo = make_repo(tmp.path(), &good_plus(&[("a.txt", &text)]), "demo-app");
-    let result = emails(&repo).expect("runs");
+    let result = emails(&repo, &quick(&[])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(result.detail.contains("a.txt:1"), "{}", result.detail);
     assert!(!result.detail.contains("a.txt:2"), "{}", result.detail);
@@ -90,11 +108,11 @@ fn reserved_domains_and_escaped_decorators_are_not_emails() {
         "msg = 'x\\t@pytest.fixture'\n",
     );
     let repo = make_repo(tmp.path(), &good_plus(&[("src/a.py", text)]), "demo-app");
-    assert_eq!(emails(&repo).expect("runs").state, State::Ok);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
     // The reserved name must be the whole label: `test.io` and `mytest` are real domains.
     let bad = format!("{}\n{}\n", mail("me", "test.io"), mail("you", "mytest.com"));
     let repo = make_repo(tmp.path(), &good_plus(&[("a.txt", &bad)]), "bad");
-    let result = emails(&repo).expect("runs");
+    let result = emails(&repo, &quick(&[])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(result.detail.contains("a.txt:1"), "{}", result.detail);
     assert!(result.detail.contains("a.txt:2"), "{}", result.detail);
@@ -111,7 +129,7 @@ fn package_versions_and_lock_files_are_not_emails() {
         ("app.lock", "me@mailbox.test"),
     ]);
     let repo = make_repo(tmp.path(), &files, "demo-app");
-    assert_eq!(emails(&repo).expect("runs").state, State::Ok);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
 }
 
 #[test]
@@ -120,14 +138,14 @@ fn an_address_followed_by_a_dot_is_not_matched() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("write {}.\n", mail("me", "mailbox.io"));
     let repo = make_repo(tmp.path(), &good_plus(&[("a.txt", &note)]), "demo-app");
-    assert_eq!(emails(&repo).expect("runs").state, State::Ok);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
 }
 
 #[test]
 fn commit_author_email_fails() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo_as(tmp.path(), &GOOD, "demo-app", &mail("jane", "mailbox.io"));
-    let result = emails(&repo).expect("runs");
+    let result = emails(&repo, &quick(&[])).expect("runs");
     assert_eq!(result.state, State::Fail);
     assert!(
         result.detail.contains("commit identity"),
@@ -153,7 +171,7 @@ fn commit_identity_on_another_remote_is_ignored() {
         SAFE_IDENTITY,
     );
     git(&repo, &["reset", "-q", "--hard", "HEAD~1"], SAFE_IDENTITY);
-    assert_eq!(emails(&repo).expect("runs").state, State::Ok);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
     git(
         &repo,
         &[
@@ -163,7 +181,7 @@ fn commit_identity_on_another_remote_is_ignored() {
         ],
         SAFE_IDENTITY,
     );
-    assert_eq!(emails(&repo).expect("runs").state, State::Fail);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Fail);
 }
 
 #[test]

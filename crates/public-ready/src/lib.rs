@@ -24,6 +24,8 @@ pub mod git;
 pub mod identity_leak;
 pub mod ommascore;
 pub mod private_names;
+pub mod runners;
+pub mod scan;
 
 use std::fmt;
 use std::io;
@@ -127,8 +129,8 @@ pub const CHECK_IDS: [&str; 25] = [
 /// What the caller gives the checks besides the repo folder.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
-    /// Repo names that must not appear in a tracked file (`owner/repo`, one per entry); empty skips that part
-    /// of `private-paths`. They come only from the `--private-names` file, never from this crate.
+    /// Repo names that must not appear in a tracked file or the history (`owner/repo`, one per entry); empty makes
+    /// a clean `private-paths` print `unknown`. They come only from the `--private-names` file, never from this crate.
     pub private_names: Vec<String>,
     /// Client names that must not appear anywhere in the history, from the `--client-names` file; `None` (no file)
     /// makes a clean `client-names` print `unknown`.
@@ -147,6 +149,8 @@ pub struct Options {
     pub remote: Option<Arc<dyn checks_remote::Remote>>,
     /// Run only the cheap checks in [`QUICK_IDS`] (no history scan, no network).
     pub quick: bool,
+    /// The mirror of `origin` the history checks share; `None` makes each check clone its own.
+    pub mirrored: Option<Arc<scan::Mirrored>>,
 }
 
 /// The checks `--quick` keeps: no network and no slow scan, the set a repo-wide conformance sweep can afford.
@@ -159,14 +163,22 @@ pub const QUICK_IDS: [&str; 5] = [
 ];
 
 /// Run every check on one clone; a check that cannot read its input is `unknown`, never a pass.
+///
+/// A private name, a client name or a personal address a check found is cut out of every detail.
 #[must_use]
 pub fn run_checks(repo: &Path, options: &Options) -> Vec<Row> {
+    let mut options = options.clone();
+    if !options.quick && options.mirrored.is_none() {
+        // A failure here shows up again in each check that needs the mirror.
+        options.mirrored = scan::mirror_of(repo, &options).ok();
+    }
     CHECK_IDS
         .iter()
         .filter(|id| !options.quick || QUICK_IDS.contains(id))
-        .map(|&id| Row {
-            id,
-            outcome: run_one(id, repo, options),
+        .map(|&id| {
+            let mut outcome = run_one(id, repo, &options);
+            outcome.detail = checks::redacted(&outcome.detail, &options);
+            Row { id, outcome }
         })
         .collect()
 }
@@ -185,12 +197,12 @@ fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
         "backlog-files" => checks_files::backlog_files(repo),
         "agent-integration" => checks_files::agent_integration(repo),
         "ai-disclosure" => checks_files::ai_disclosure(repo),
-        "private-paths" => checks::private_paths(repo, &options.private_names),
+        "private-paths" => checks::private_paths(repo, options),
         "client-names" => checks_history::client_names(repo, options),
-        "emails" => checks::emails(repo),
+        "emails" => checks::emails(repo, options),
         "license-readme" => checks::license_readme(repo),
         "licensing" => checks_licensing::licensing(repo),
-        "self-hosted" => checks::self_hosted(repo),
+        "self-hosted" => runners::self_hosted(repo),
         _ => match checks_remote::run(id, repo, options) {
             Some(result) => result,
             None => return Outcome::unknown("not ported yet"),
