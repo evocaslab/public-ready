@@ -126,10 +126,7 @@ pub fn is_shallow(repo: &Path) -> io::Result<bool> {
 }
 
 fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units = bytes
-        .chunks_exact(2)
-        .filter_map(|pair| <[u8; 2]>::try_from(pair).ok())
-        .map(unit);
+    let units = bytes.as_chunks::<2>().0.iter().copied().map(unit);
     char::decode_utf16(units)
         .map(|found| found.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()
@@ -352,10 +349,7 @@ fn read_commits(repo: &Path, input: &str, scan: &mut Scan<'_>) -> io::Result<()>
         Some(input),
     )?;
     let fields: Vec<&str> = log.split('\0').collect();
-    for commit in fields.chunks_exact(4) {
-        let [sha, author, committer, message] = commit else {
-            continue;
-        };
+    for [sha, author, committer, message] in fields.as_chunks::<4>().0 {
         scan.line(sha, Spot::Identity, author);
         scan.line(sha, Spot::Identity, committer);
         for line in message.lines() {
@@ -424,7 +418,7 @@ fn read_blobs(repo: &Path, blobs: &Blobs, scan: &mut Scan<'_>) -> io::Result<()>
     if blobs.is_empty() {
         return Ok(());
     }
-    let ids: String = blobs.keys().map(|id| format!("{id}\n")).collect();
+    let ids: String = blobs.keys().flat_map(|id| [id.as_str(), "\n"]).collect();
     let args = ["cat-file", "--batch"];
     let mut child = command(repo, &args)
         .stdin(as_stdin(&ids)?)
@@ -490,7 +484,11 @@ fn scan_repo(
     let mut blobs = if tips.commits.is_empty() {
         Blobs::new()
     } else {
-        let input: String = tips.commits.iter().map(|id| format!("{id}\n")).collect();
+        let input: String = tips
+            .commits
+            .iter()
+            .flat_map(|id| [id.as_str(), "\n"])
+            .collect();
         read_commits(repo, &input, &mut scan)?;
         read_paths(repo, &input, &mut scan)?
     };

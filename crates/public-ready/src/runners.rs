@@ -51,12 +51,6 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    /// The next event and its line; `None` at a YAML error.
-    fn event(&mut self) -> Option<(Event<'_>, usize)> {
-        let (event, span) = self.events.next()?.ok()?;
-        Some((event, span.start.line()))
-    }
-
     /// The node that starts with `event`.
     fn node(&mut self, event: Event<'_>, line: usize, depth: usize) -> Option<Node> {
         if depth > MAX_DEPTH {
@@ -171,7 +165,7 @@ impl Judge<'_> {
                 .captures(label)
                 .and_then(|found| found.get(1))
                 .map(|key| key.as_str().to_owned());
-            let values = key.map(|key| matrix_values(job, &key)).unwrap_or_default();
+            let values = key.map_or_else(Vec::new, |key| matrix_values(job, &key));
             if from_matrix || values.is_empty() {
                 self.unsure(line, "an expression whose values are not in the file");
             }
