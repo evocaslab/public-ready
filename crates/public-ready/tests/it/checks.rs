@@ -257,6 +257,31 @@ fn runner_variable_indirection_fails() {
 }
 
 #[test]
+fn self_hosted_in_a_label_list_fails() {
+    let tmp = tempdir().expect("tempdir");
+    let flow = "jobs:\n  a:\n    runs-on:\n      - self-hosted\n      - linux\n";
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/ci.yml", flow)]),
+        "demo-app",
+    );
+    assert_eq!(self_hosted(&repo).expect("runs").state, State::Fail);
+}
+
+#[test]
+fn a_flag_that_names_self_hosted_runners_passes() {
+    let tmp = tempdir().expect("tempdir");
+    let flow = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: gh attestation verify app --deny-self-hosted-runners\n";
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/ci.yml", flow)]),
+        "demo-app",
+    );
+    let result = self_hosted(&repo).expect("runs");
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+}
+
+#[test]
 fn hosted_runner_passes() {
     let tmp = tempdir().expect("tempdir");
     let flow = "jobs:\n  a:\n    runs-on: ubuntu-24.04\n";

@@ -21,6 +21,8 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
 - `package-names` is `unknown` for a manifest that does not parse, and no longer counts a name allowed by
   `allowed-names.toml` as prefixed.
 - A private name, client name or personal address is cut out of every detail.
+- `self-hosted`: a command flag such as `--deny-self-hosted-runners` in a workflow is no longer reported as a
+  self-hosted runner.
 
 ## [0.1.0] - 2026-12-23
 
