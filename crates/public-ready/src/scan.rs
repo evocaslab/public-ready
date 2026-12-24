@@ -626,6 +626,7 @@ pub fn published(
         hits,
         origin_only,
         gaps,
+        packed,
     })
 }
 
