@@ -210,7 +210,8 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
         r"^(ubuntu|windows|macos)-(latest|slim|[0-9]{1,4}(\.[0-9]{2})?)(-(arm|arm64|intel|large|xlarge|vs[0-9]{4}))*$",
     )?;
     let matrix = pattern(r"^\$\{\{\s*matrix\.([A-Za-z_][\w-]*)\s*\}\}$")?;
-    let listed = pattern(r"(?i)-\s*self-hosted\b")?;
+    // A YAML list item only: a flag such as `--deny-self-hosted-runners` is not a runner.
+    let listed = pattern(r#"(?i)^\s*-\s+["']?self-hosted\b"#)?;
     let mut bad: BTreeSet<String> = lines_matching(&flows, &listed)
         .into_iter()
         .map(|hit| format!("{hit} (self-hosted)"))
