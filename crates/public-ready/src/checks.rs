@@ -11,7 +11,7 @@ use std::path::Path;
 use regex::Regex;
 
 use crate::git::{base_name, identity_domains, pattern, slug_of};
-use crate::scan::{self, Spot, judged, tracked_read};
+use crate::scan::{self, Spot, judged, packed_of, tracked_read};
 use crate::{Options, Outcome};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
@@ -84,7 +84,9 @@ impl PathRules {
         Ok(Self {
             // `[/]` keeps this source line from matching its own pattern.
             folder: pattern(r"registry[/]private")?,
-            home: pattern(r"(?:/home/[a-z][\w.-]*/|/Users/[A-Za-z][\w.-]*/|[A-Z]:\\Users\\)")?,
+            home: pattern(
+                r"(?:/home/[a-z][\w.-]*/|/Users/[A-Za-z][\w.-]*/|[A-Z]:\\Users\\[A-Za-z])",
+            )?,
             names,
         })
     }
@@ -179,7 +181,7 @@ pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
                 .to_owned(),
         );
     }
-    Ok(judged(&tree, history, gaps, || {
+    Ok(judged(&tree, history, gaps, packed_of(&files), || {
         format!(
             "{} tracked files clean{}",
             files.len(),
@@ -255,10 +257,34 @@ fn has_unsafe_email_labelled(line: &str, email: &Regex, shortest: usize) -> bool
             .split('.')
             .next()
             .is_some_and(|label| label.len() >= shortest);
+        let domain = domain.as_str().to_lowercase();
         !blocked_before
             && !blocked_after
             && long_enough
-            && unsafe_domain(&domain.as_str().to_lowercase())
+            && !is_file_name(&domain)
+            && unsafe_domain(&domain)
+    })
+}
+
+/// Whether what follows the `@` is the end of a file name such as `logo@dark.png` or `getty@tty1.service`: one label
+/// and the extension of a picture or a systemd unit. `corp.io.png` still holds a domain.
+fn is_file_name(domain: &str) -> bool {
+    domain.rsplit_once('.').is_some_and(|(rest, extension)| {
+        !rest.contains('.')
+            && matches!(
+                extension,
+                "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "gif"
+                    | "webp"
+                    | "avif"
+                    | "svg"
+                    | "ico"
+                    | "service"
+                    | "socket"
+                    | "timer"
+            )
     })
 }
 
@@ -331,7 +357,7 @@ pub fn emails(repo: &Path, options: &Options) -> io::Result<Outcome> {
     }
     problems.extend(tree);
     let gaps = unread_gap(&unread).into_iter().collect();
-    Ok(judged(&problems, history, gaps, || {
+    Ok(judged(&problems, history, gaps, packed_of(&files), || {
         format!(
             "tracked files and commit identities use safe domains only{}",
             scope(options.quick)

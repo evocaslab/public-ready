@@ -237,6 +237,14 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
             for (_, job) in jobs {
                 if let Some(runs_on) = job.get("runs-on") {
                     judge.runs_on(runs_on, job, false);
+                } else if let Some(node) = job.get("uses")
+                    && let Value::Scalar(called) = &node.value
+                    && !(called.starts_with("./") || called.starts_with("$/"))
+                {
+                    judge.unsure(
+                        node.line,
+                        "a workflow of another repo, whose runner is not seen",
+                    );
                 }
             }
         }

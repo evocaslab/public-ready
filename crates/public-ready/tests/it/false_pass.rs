@@ -247,6 +247,12 @@ fn a_runner_that_is_not_githubs_is_never_ok() {
             "    strategy:\n      matrix:\n        os: [ubuntu-24.04, macos-15-intel]\n        include:\n          - os: windows-11-arm\n    runs-on: ${{ matrix.os }}\n",
             "ok",
         ),
+        (
+            "    uses: other-org/shared/.github/workflows/build.yml@v1\n",
+            "unknown",
+        ),
+        ("    uses: ./.github/workflows/build.yml\n", "ok"),
+        ("    uses: $/.github/workflows/build.yml\n", "ok"),
     ];
     for (job, state) in cases {
         let tmp = tempdir().expect("tempdir");
@@ -256,6 +262,99 @@ fn a_runner_that_is_not_githubs_is_never_ok() {
         let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
         assert_state(&text, "self-hosted", state);
     }
+}
+
+#[test]
+fn an_instruction_file_is_read_whatever_its_size_or_encoding() {
+    let host = "host 192.168.1.5\n";
+    let large = format!("{}{host}", "padding padding\n".repeat(100_000));
+    let mut latin = vec![b'c', b'a', b'f', 0xE9, b'\n'];
+    latin.extend(host.bytes());
+    let cases = [
+        (large.into_bytes(), "fail"),
+        (latin, "fail"),
+        ("padding padding\n".repeat(700_000).into_bytes(), "unknown"),
+    ];
+    for (bytes, state) in cases {
+        let tmp = tempdir().expect("tempdir");
+        let repo = local_repo(tmp.path(), &GOOD, "demo-app");
+        fs::write(repo.join("AGENTS.md"), bytes).expect("write");
+        commit(&repo, "add rules");
+        let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
+        assert_state(&text, "agents-disclosure", state);
+    }
+}
+
+#[test]
+fn a_windows_path_with_a_placeholder_is_no_home_path() {
+    let tmp = tempdir().expect("tempdir");
+    let note = format!("Put it in C:{0}Users{0}<you>{0}bin\n", '\\');
+    let repo = local_repo(tmp.path(), &good_plus(&[("note.txt", &note)]), "demo-app");
+    let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
+    assert_state(&text, "private-paths", "ok");
+}
+
+#[test]
+fn a_file_name_with_an_at_sign_is_no_address() {
+    let tmp = tempdir().expect("tempdir");
+    let files = good_plus(&[
+        ("logo@dark.png", "picture\n"),
+        ("getty@tty1.service", "[Unit]\n"),
+    ]);
+    let repo = local_repo(tmp.path(), &files, "demo-app");
+    assert_state(
+        &check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME),
+        "emails",
+        "ok",
+    );
+
+    let named = format!("{}.png", address());
+    fs::write(repo.join(named), "picture\n").expect("write");
+    commit(&repo, "add");
+    assert_state(
+        &check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME),
+        "emails",
+        "fail",
+    );
+}
+
+#[test]
+fn neighbouring_fields_of_a_binary_file_are_not_joined() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = local_repo(tmp.path(), &GOOD, "demo-app");
+    let gap = "\0".repeat(40);
+    let record = format!("{gap}{}{gap}-1{gap}", address());
+    fs::write(repo.join("table.bin"), record).expect("write");
+    commit(&repo, "add");
+    let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
+    assert_state(&text, "emails", "fail");
+}
+
+#[test]
+fn an_ok_names_the_compressed_files_it_did_not_unpack() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = local_repo(tmp.path(), &GOOD, "demo-app");
+    let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
+    assert!(!line(&text, "emails").contains("compressed"), "{text}");
+
+    fs::write(repo.join("data.zip"), "PK").expect("write");
+    commit(&repo, "add");
+    fs::remove_file(repo.join("data.zip")).expect("remove");
+    commit(&repo, "remove");
+    fs::write(repo.join("pack.tar.gz"), "gz").expect("write");
+    commit(&repo, "add");
+    let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
+    for id in ["private-paths", "emails", "client-names"] {
+        let found = line(&text, id);
+        if found.starts_with("ok") {
+            assert!(
+                found.contains("2 compressed file(s) not unpacked"),
+                "{text}"
+            );
+        }
+    }
+    assert_state(&text, "private-paths", "ok");
+    assert_state(&text, "emails", "ok");
 }
 
 #[test]

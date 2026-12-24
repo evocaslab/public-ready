@@ -105,7 +105,11 @@ pub fn client_names(repo: &Path, options: &Options) -> io::Result<Outcome> {
             "{short} name(s) shorter than {MIN_NAME} characters not looked for"
         ));
     }
-    Ok(judged(&[], Some(history), gaps, || {
-        "history, tags and every ref of origin clean".to_owned()
-    }))
+    Ok(judged(
+        &[],
+        Some(history),
+        gaps,
+        std::collections::BTreeSet::new(),
+        || "history, tags and every ref of origin clean".to_owned(),
+    ))
 }

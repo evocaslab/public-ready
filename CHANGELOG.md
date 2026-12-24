@@ -21,6 +21,11 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
 - `package-names` is `unknown` for a manifest that does not parse, and no longer counts a name allowed by
   `allowed-names.toml` as prefixed.
 - A private name, client name or personal address is cut out of every detail.
+- `self-hosted`: a job that calls a workflow of another repo is `unknown`, since its runner is not seen.
+- `agents-disclosure` reads instruction files of any size and encoding up to 10 MB; one it cannot read is `unknown`.
+- An `ok` of `private-paths`, `emails` or `client-names` says how many compressed files were not unpacked.
+- No longer findings: a Windows path with a placeholder (`C:\Users\<you>`), and names such as `logo@dark.png` or
+  `getty@tty1.service`.
 - `self-hosted`: a command flag such as `--deny-self-hosted-runners` in a workflow is no longer reported as a
   self-hosted runner.
 

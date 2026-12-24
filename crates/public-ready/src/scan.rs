@@ -53,6 +53,8 @@ pub struct Published {
     pub origin_only: BTreeSet<String>,
     /// What was not read, in words.
     pub gaps: Vec<String>,
+    /// Paths of compressed files, whose content was not unpacked.
+    pub packed: BTreeSet<String>,
 }
 
 /// A mirror clone of `origin`, made once per run.
@@ -145,7 +147,20 @@ pub fn decode(bytes: &[u8]) -> String {
     };
     let all = zeros(0, 1);
     if all.saturating_mul(10) > bytes.len().saturating_mul(6) {
-        let kept: Vec<u8> = bytes.iter().copied().filter(|byte| *byte != 0).collect();
+        // UTF-32: two zeros of every four bytes at one end, hardly any in the low byte at the other.
+        let unit = bytes.len() / 4;
+        let full = |skip: usize| zeros(skip, 4).saturating_mul(10) >= unit.saturating_mul(9);
+        let low = |skip: usize| zeros(skip, 4).saturating_mul(2) < unit;
+        let wide = (full(2) && full(3) && low(0)) || (full(0) && full(1) && low(3));
+        // Elsewhere NULs part one field from the next.
+        let kept: Vec<u8> = if wide {
+            bytes.iter().copied().filter(|byte| *byte != 0).collect()
+        } else {
+            bytes
+                .iter()
+                .map(|byte| if *byte == 0 { b'\n' } else { *byte })
+                .collect()
+        };
         return String::from_utf8_lossy(&kept).into_owned();
     }
     match bytes {
@@ -202,11 +217,50 @@ pub fn tracked_read(repo: &Path) -> io::Result<(Vec<TrackedFile>, Vec<String>)> 
     Ok((files, unread))
 }
 
+/// Whether the file at this path holds its text compressed, which no check unpacks.
+fn is_packed(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "zip"
+                    | "gz"
+                    | "tgz"
+                    | "bz2"
+                    | "xz"
+                    | "zst"
+                    | "7z"
+                    | "rar"
+                    | "jar"
+                    | "whl"
+                    | "crate"
+                    | "pdf"
+                    | "docx"
+                    | "xlsx"
+                    | "pptx"
+                    | "odt"
+                    | "ods"
+            )
+        })
+}
+
+/// The compressed files among `files`.
+pub(crate) fn packed_of(files: &[TrackedFile]) -> BTreeSet<String> {
+    files
+        .iter()
+        .filter(|file| is_packed(&file.name))
+        .map(|file| file.name.clone())
+        .collect()
+}
+
 /// The findings of one scan, built line by line.
 struct Scan<'a> {
     classify: &'a Classify<'a>,
     hits: BTreeSet<String>,
     unread: BTreeSet<String>,
+    packed: BTreeSet<String>,
 }
 
 impl Scan<'_> {
@@ -396,6 +450,9 @@ fn read_paths(repo: &Path, input: &str, scan: &mut Scan<'_>) -> io::Result<Blobs
             return Err(io::Error::other("git log --raw ends without a path"));
         };
         if names.insert(path) {
+            if is_packed(path) {
+                scan.packed.insert(path.to_owned());
+            }
             scan.line(sha, Spot::FileName, path);
         }
         let mut meta = token.split_whitespace();
@@ -470,15 +527,13 @@ fn read_blobs(repo: &Path, blobs: &Blobs, scan: &mut Scan<'_>) -> io::Result<()>
     }
 }
 
-/// Findings in the history of one clone, and the file versions that could not be read.
-fn scan_repo(
-    repo: &Path,
-    classify: &Classify<'_>,
-) -> io::Result<(BTreeSet<String>, BTreeSet<String>)> {
+/// Findings in the history of one clone, the file versions that could not be read and the compressed files.
+fn scan_repo<'a>(repo: &Path, classify: &'a Classify<'a>) -> io::Result<Scan<'a>> {
     let mut scan = Scan {
         classify,
         hits: BTreeSet::new(),
         unread: BTreeSet::new(),
+        packed: BTreeSet::new(),
     };
     let tips = read_refs(repo, &mut scan)?;
     let mut blobs = if tips.commits.is_empty() {
@@ -500,7 +555,7 @@ fn scan_repo(
             .or_insert(short);
     }
     read_blobs(repo, &blobs, &mut scan)?;
-    Ok((scan.hits, scan.unread))
+    Ok(scan)
 }
 
 /// The mirror of `origin` this run already made, else a new one.
@@ -535,7 +590,12 @@ pub fn published(
     origin: bool,
     classify: &Classify<'_>,
 ) -> io::Result<Published> {
-    let (hits, mut unread) = scan_repo(repo, classify)?;
+    let Scan {
+        hits,
+        mut unread,
+        mut packed,
+        ..
+    } = scan_repo(repo, classify)?;
     let mut gaps = Vec::new();
     if is_shallow(repo)? {
         gaps.push("shallow clone: the older history is not here".to_owned());
@@ -547,9 +607,10 @@ pub fn published(
             Mirrored::Offline => gaps.push("origin's other refs not read (--offline)".to_owned()),
             Mirrored::Failed => gaps.push("origin could not be mirrored".to_owned()),
             Mirrored::At(folder) => {
-                let (found, missed) = scan_repo(&folder.path().join("mirror.git"), classify)?;
-                origin_only = found.difference(&hits).cloned().collect();
-                unread.extend(missed);
+                let mirror = scan_repo(&folder.path().join("mirror.git"), classify)?;
+                origin_only = mirror.hits.difference(&hits).cloned().collect();
+                unread.extend(mirror.unread);
+                packed.extend(mirror.packed);
             }
         }
     }
@@ -575,6 +636,7 @@ pub(crate) fn judged(
     tree: &[String],
     history: Option<Published>,
     mut gaps: Vec<String>,
+    mut packed: BTreeSet<String>,
     ok: impl FnOnce() -> String,
 ) -> Outcome {
     let mut found = Vec::new();
@@ -591,12 +653,18 @@ pub(crate) fn judged(
             found.push(format!("on origin only (a pull ref?): {}", shown(&remote)));
         }
         gaps.extend(history.gaps);
+        packed.extend(history.packed);
     }
     if !found.is_empty() {
         Outcome::fail(found.join("; "))
     } else if !gaps.is_empty() {
         Outcome::unknown(format!("nothing found, but {}", gaps.join("; ")))
     } else {
-        Outcome::ok(ok())
+        let note = if packed.is_empty() {
+            String::new()
+        } else {
+            format!("; {} compressed file(s) not unpacked", packed.len())
+        };
+        Outcome::ok(format!("{}{note}", ok()))
     }
 }

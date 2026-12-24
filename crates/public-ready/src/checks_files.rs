@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::Outcome;
 use crate::git::{TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_text};
-use crate::scan::{as_stdin, is_shallow};
+use crate::scan::{as_stdin, is_shallow, tracked_read};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
 const MAX_SHOWN: usize = 5;
@@ -571,24 +571,32 @@ pub fn agents_disclosure(repo: &Path) -> io::Result<Outcome> {
         ),
         ("private folder", r"registry[/]private"),
     ];
-    let files: Vec<TrackedFile> = tracked_text(repo)?
+    let instructions = |name: &str| INSTRUCTION_FILES.contains(&file_name(name));
+    let (files, mut unread) = tracked_read(repo)?;
+    let files: Vec<TrackedFile> = files
         .into_iter()
-        .filter(|file| INSTRUCTION_FILES.contains(&file_name(&file.name)))
+        .filter(|file| instructions(&file.name))
         .collect();
+    unread.retain(|name| instructions(name));
     let mut hits: BTreeSet<String> = BTreeSet::new();
     for (label, source) in rules {
         for place in lines_matching(&files, &pattern(source)?) {
             hits.insert(format!("{place} ({label})"));
         }
     }
-    if hits.is_empty() {
+    if !hits.is_empty() {
+        let list: Vec<String> = hits.into_iter().collect();
+        Ok(Outcome::fail(shown(&list)))
+    } else if !unread.is_empty() {
+        Ok(Outcome::unknown(format!(
+            "instruction file(s) not read (over 10 MB, missing or unreadable): {}",
+            shown(&unread)
+        )))
+    } else {
         Ok(Outcome::ok(format!(
             "{} instruction file(s) clean",
             files.len()
         )))
-    } else {
-        let list: Vec<String> = hits.into_iter().collect();
-        Ok(Outcome::fail(shown(&list)))
     }
 }
 
