@@ -161,6 +161,32 @@ fn a_utf16_file_is_read() {
 }
 
 #[test]
+fn random_bytes_of_a_picture_are_no_address_but_its_text_is_read() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = local_repo(tmp.path(), &GOOD, "demo-app");
+    let noise = format!("\u{1}\u{2}\0abcde{}x.yz\0\u{3}\u{4}", "@");
+    fs::write(repo.join("shot.png"), noise).expect("write");
+    commit(&repo, "add");
+    assert_state(
+        &check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME),
+        "emails",
+        "ok",
+    );
+
+    fs::write(
+        repo.join("shot.png"),
+        format!("\u{1}\0Author {}\0\u{3}", address()),
+    )
+    .expect("write");
+    commit(&repo, "change");
+    assert_state(
+        &check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME),
+        "emails",
+        "fail",
+    );
+}
+
+#[test]
 fn a_file_that_only_looks_like_a_lock_file_is_read() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("# {}\n", address());

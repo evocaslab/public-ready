@@ -206,6 +206,34 @@ fn is_word(c: char) -> bool {
 /// and the domain may not continue with `.`, `-` or a word character. The `regex` crate has no look-around, so
 /// those two boundaries are tested on the characters around the match.
 fn has_unsafe_email(line: &str, email: &Regex) -> bool {
+    has_unsafe_email_labelled(line, email, 1)
+}
+
+/// Whether a path is a compressed picture, font or module, whose random bytes now and then look like an address.
+fn is_compressed(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "gif"
+                    | "webp"
+                    | "avif"
+                    | "ico"
+                    | "pdf"
+                    | "wasm"
+                    | "woff"
+                    | "woff2"
+            )
+        })
+}
+
+/// [`has_unsafe_email`] for a domain whose first label has at least `shortest` characters.
+fn has_unsafe_email_labelled(line: &str, email: &Regex, shortest: usize) -> bool {
     email.captures_iter(line).any(|caps| {
         let (Some(whole), Some(domain)) = (caps.get(0), caps.get(1)) else {
             return false;
@@ -222,7 +250,15 @@ fn has_unsafe_email(line: &str, email: &Regex) -> bool {
                 .and_then(|tail| tail.chars().next())
                 .is_some_and(is_word);
         let blocked_after = dotted || after.is_some_and(|c| is_word(c) || c == '-');
-        !blocked_before && !blocked_after && unsafe_domain(&domain.as_str().to_lowercase())
+        let long_enough = domain
+            .as_str()
+            .split('.')
+            .next()
+            .is_some_and(|label| label.len() >= shortest);
+        !blocked_before
+            && !blocked_after
+            && long_enough
+            && unsafe_domain(&domain.as_str().to_lowercase())
     })
 }
 
@@ -257,7 +293,8 @@ fn unsafe_identity(identity: &str, email: &Regex) -> bool {
 pub fn emails(repo: &Path, options: &Options) -> io::Result<Outcome> {
     let email = email_pattern()?;
     let found = |path: &str, line: &str| -> Vec<&'static str> {
-        if !is_lock_file(path) && has_unsafe_email(line, &email) {
+        let shortest = if is_compressed(path) { 2 } else { 1 };
+        if !is_lock_file(path) && has_unsafe_email_labelled(line, &email, shortest) {
             vec!["personal address"]
         } else {
             Vec::new()
