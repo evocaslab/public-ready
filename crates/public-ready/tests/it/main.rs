@@ -19,6 +19,8 @@ mod cli;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod false_pass;
+#[cfg(test)]
 mod history_identity;
 #[cfg(test)]
 mod ommascore;
