@@ -22,6 +22,7 @@ clap.workspace = true
 fancy-regex.workspace = true
 ommascore-core.workspace = true
 regex.workspace = true
+saphyr-parser.workspace = true
 serde_json.workspace = true
 # `client-names` mirror-clones origin into a throwaway folder.
 tempfile.workspace = true

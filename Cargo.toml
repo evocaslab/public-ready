@@ -29,6 +29,8 @@ fancy-regex = "0.21.0"
 tempfile = "3.27.0"
 # Manifests (`package-names`, `names`) are read as TOML and JSON, the same documents Python's tomllib and json read.
 toml = "1.2.3"
+# `self-hosted` reads the workflows as YAML, with line numbers; no tree crate, so no Zlib-licensed map is pulled in.
+saphyr-parser = "0.4.1"
 
 [profile.release]
 # An overflow panics instead of wrapping: the cheap stand-in for clippy::arithmetic_side_effects.

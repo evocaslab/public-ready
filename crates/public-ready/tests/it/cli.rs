@@ -198,7 +198,7 @@ fn the_private_names_file_is_the_only_source_of_names() {
     let repo = make_repo(tmp.path(), &good_plus(&[("NOTES.md", &note)]), "demo-app");
     let folder = repo.to_str().expect("utf-8 path");
     let without = stdout(&run(&["check", folder]));
-    assert!(without.contains("ok      private-paths"), "{without}");
+    assert!(without.contains("unknown private-paths"), "{without}");
 
     let list = tmp.path().join("names.txt");
     fs::write(

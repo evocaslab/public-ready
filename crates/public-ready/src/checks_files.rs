@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::Outcome;
 use crate::git::{TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_text};
+use crate::scan::{as_stdin, is_shallow, tracked_read};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
 const MAX_SHOWN: usize = 5;
@@ -113,13 +114,50 @@ pub fn history_secrets_with(repo: &Path, program: &Path) -> io::Result<Outcome> 
         }
         Err(error) => return Err(error),
     };
-    Ok(match done.status.code() {
-        Some(0) => Outcome::ok("no finding in the whole history"),
-        Some(1) => Outcome::fail(
+    let secret = || {
+        Outcome::fail(
             "gitleaks found a secret in the history: run `gitleaks git --redact -v` in the clone",
-        ),
-        Some(code) => Outcome::unknown(format!("gitleaks exited {code}")),
-        None => Outcome::unknown("gitleaks was stopped by a signal"),
+        )
+    };
+    let broken = |code: Option<i32>| {
+        Outcome::unknown(code.map_or_else(
+            || "gitleaks was stopped by a signal".to_owned(),
+            |code| format!("gitleaks exited {code}"),
+        ))
+    };
+    match done.status.code() {
+        Some(0) => {}
+        Some(1) => return Ok(secret()),
+        code => return Ok(broken(code)),
+    }
+    // `gitleaks git` reads the patches only.
+    let mut messages = git(repo, &["log", "--all", "--format=%B"])?;
+    messages.push_str(&git(
+        repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%0a%(contents)",
+            "refs/tags",
+        ],
+    )?);
+    let mut command = Command::new(program);
+    command
+        .args(["stdin", "--redact", "--no-banner", "--exit-code", "1"])
+        .current_dir(repo)
+        .stdin(as_stdin(&messages)?);
+    match command.output()?.status.code() {
+        Some(0) => {}
+        Some(1) => {
+            return Ok(Outcome::fail(
+                "gitleaks found a secret in a commit or tag message",
+            ));
+        }
+        code => return Ok(broken(code)),
+    }
+    Ok(if is_shallow(repo)? {
+        Outcome::unknown("nothing found, but shallow clone: the older history is not here")
+    } else {
+        Outcome::ok("no finding in the history's patches, commit and tag messages")
     })
 }
 
@@ -455,9 +493,15 @@ pub fn package_names(repo: &Path) -> io::Result<Outcome> {
     }
     let inherited = workspace_publish(&manifests);
     let mut bad = Vec::new();
+    let mut broken = Vec::new();
     let mut checked: usize = 0;
+    let mut excepted: usize = 0;
     for file in &manifests {
         let base = file_name(&file.name);
+        if !parses(base, &file.text) {
+            broken.push(file.name.clone());
+            continue;
+        }
         let (found, private) = manifest_name(base, &file.text, inherited.as_ref());
         let Some(found) = found.filter(|_| !private) else {
             continue;
@@ -473,17 +517,34 @@ pub fn package_names(repo: &Path) -> io::Result<Outcome> {
         } else {
             "evocaslab-"
         };
-        if !name.starts_with(wanted) && !allowed.contains(&name.to_lowercase()) {
+        if name.starts_with(wanted) {
+            continue;
+        }
+        if allowed.contains(&name.to_lowercase()) {
+            excepted += 1;
+        } else {
             bad.push(format!("{} name `{found}` is not {wanted}*", file.name));
         }
     }
-    if bad.is_empty() {
-        Ok(Outcome::ok(format!(
-            "{checked} published manifest(s) prefixed, {} private or unnamed",
-            manifests.len() - checked
-        )))
+    Ok(if !bad.is_empty() {
+        Outcome::fail(shown(&bad))
+    } else if !broken.is_empty() {
+        Outcome::unknown(format!("manifest(s) that do not parse: {}", shown(&broken)))
     } else {
-        Ok(Outcome::fail(shown(&bad)))
+        Outcome::ok(format!(
+            "{} published manifest(s) prefixed, {excepted} not prefixed but allowed by {ALLOWED_NAMES_FILE}, {} private or unnamed",
+            checked - excepted,
+            manifests.len() - checked
+        ))
+    })
+}
+
+/// Whether a manifest is valid JSON or TOML.
+fn parses(base: &str, text: &str) -> bool {
+    if base == "package.json" {
+        serde_json::from_str::<Value>(text).is_ok()
+    } else {
+        text.parse::<toml::Table>().is_ok()
     }
 }
 
@@ -510,24 +571,32 @@ pub fn agents_disclosure(repo: &Path) -> io::Result<Outcome> {
         ),
         ("private folder", r"registry[/]private"),
     ];
-    let files: Vec<TrackedFile> = tracked_text(repo)?
+    let instructions = |name: &str| INSTRUCTION_FILES.contains(&file_name(name));
+    let (files, mut unread) = tracked_read(repo)?;
+    let files: Vec<TrackedFile> = files
         .into_iter()
-        .filter(|file| INSTRUCTION_FILES.contains(&file_name(&file.name)))
+        .filter(|file| instructions(&file.name))
         .collect();
+    unread.retain(|name| instructions(name));
     let mut hits: BTreeSet<String> = BTreeSet::new();
     for (label, source) in rules {
         for place in lines_matching(&files, &pattern(source)?) {
             hits.insert(format!("{place} ({label})"));
         }
     }
-    if hits.is_empty() {
+    if !hits.is_empty() {
+        let list: Vec<String> = hits.into_iter().collect();
+        Ok(Outcome::fail(shown(&list)))
+    } else if !unread.is_empty() {
+        Ok(Outcome::unknown(format!(
+            "instruction file(s) not read (over 10 MB, missing or unreadable): {}",
+            shown(&unread)
+        )))
+    } else {
         Ok(Outcome::ok(format!(
             "{} instruction file(s) clean",
             files.len()
         )))
-    } else {
-        let list: Vec<String> = hits.into_iter().collect();
-        Ok(Outcome::fail(shown(&list)))
     }
 }
 

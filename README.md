@@ -41,7 +41,8 @@ just dev-run check ../some-repo --offline
 Inputs besides the repo are flags, so the tool runs without them and the checks that need one print `unknown`:
 `--registry DIR` (`shared/*.yaml`, optional `private/*.yaml` and `security-allow.yaml`), `--scanner FILE` and
 `--rules DIR` (also `PUBLIC_READY_SCANNER`, `PUBLIC_READY_RULES`), `--offline` (no GitHub, no docs site), `--quick`
-(only the five cheap checks: `private-paths`, `emails`, `license-readme`, `agents-disclosure`, `self-hosted`).
+(only the five cheap checks: `private-paths`, `emails`, `license-readme`, `agents-disclosure`, `self-hosted`; it
+reads tracked files and commit identities, not the history or `origin`).
 `public-ready is-public OWNER/REPO --registry DIR` exits 0 when the registry marks the repo public, else 1.
 
 Each line is `ok`, `fail` or `unknown` (the check could not run, or is not built yet), the check id and a detail that
@@ -90,13 +91,13 @@ Report a vulnerability privately, never in a public issue: see the
 
 | Id | State | What it checks |
 | --- | --- | --- |
-| `private-paths` | ported | no private folder, absolute home path or listed private repo name in a tracked file |
-| `client-names` | new | no name from `--client-names` and no tailnet host in any patch, commit message, file name or tag, also on every ref of a mirror clone of `origin` (pull refs); `unknown` without the file, with `--offline` or when `origin` cannot be cloned |
-| `emails` | ported | no email address outside the safe domains in tracked files or commit authors and committers |
+| `private-paths` | ported | no private folder, absolute home path or listed private repo name in the tracked files, the history or `origin`'s refs; `unknown` without any name in the list |
+| `client-names` | new | no name from `--client-names` and no tailnet host in any file version, commit message, identity, file name, ref name or tag, also on every ref of a mirror clone of `origin` (pull refs); `unknown` without the file or with an empty one, for a name under 3 characters, with `--offline` or when `origin` cannot be cloned |
+| `emails` | ported | no personal address outside the safe domains in the tracked files, the history, tags, authors, committers, taggers or `origin`'s refs |
 | `license-readme` | ported | a LICENSE and a README that names the project |
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
-| `self-hosted` | ported | no workflow runs on a self-hosted runner |
-| `history-secrets` | ported | `gitleaks` over the whole history; `unknown` without gitleaks (or when it exits with another code) |
+| `self-hosted` | ported | every job's `runs-on` is a GitHub-hosted label (also through the job's matrix list); another label fails; a runner group, another expression or invalid YAML is `unknown` |
+| `history-secrets` | ported | `gitleaks` over the history's patches, commit messages and tag messages; `unknown` without gitleaks, on a shallow clone (or when it exits with another code) |
 | `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
@@ -163,11 +164,21 @@ code: 0 no hit, 1 a hit, 2 when the list is missing, empty or invalid, or git fa
 content hits that `exceptions` allows (`staged` always does); `tree --files-stdin` reads only the NUL-separated
 `name[TAB new name]` items on stdin. Files over 2 MB and binary files are not read by `tree`.
 
+## What is read
+
+Making a repo public publishes its history, so `private-paths`, `emails` and `client-names` read every version of
+every file that any branch, tag or `origin` ref ever held (removed ones too), commit and tag messages, ref names,
+file names and identities. UTF-8, UTF-16 and UTF-32 are read as text; of another binary file, the printable runs.
+Compressed content (a zip, a PDF stream) is not unpacked. Refs of other remotes and the stash are left out. A finding
+names the commit and the file. A check is `unknown` when a part could not be read: a shallow clone, a file over
+10 MB, an unreadable file, or `origin` not mirrored (`--offline`).
+
 ## Private names
 
 `--private-names FILE` holds one repo name (`owner/repo`) per line; blank lines and lines starting with `#` are
-ignored, case is ignored. A name found in a tracked file fails `private-paths`. The file stays on your machine: this
-repo never holds a real list, and without the flag that part of `private-paths` is skipped.
+ignored, case is ignored. A name found in a tracked file or the history fails `private-paths`. The file stays on your
+machine: this repo never holds a real list. Without the flag, or with an empty list, a clean `private-paths` is
+`unknown`: nothing was looked for.
 
 `--client-names FILE` has the same format, one client name per line (a repo name or a display name; `-`, `_`, a space and nothing between words are the same). `client-names` reports the commit and file, never the name.
 

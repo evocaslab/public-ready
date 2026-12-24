@@ -1,9 +1,9 @@
 //! `client-names`: no client's name and no tailnet host anywhere in what the history would publish.
 //!
-//! It reads every patch, commit message, file name, tag name and tag message of local branches, tags and `origin`,
-//! then the same in a mirror clone of `origin`: a host such as GitHub keeps pull request refs that the owner cannot
-//! delete, so a clean set of branches is not enough. The names come only from the `--client-names` file. A finding
-//! names the commit and the file, never the matched value.
+//! [`crate::scan`] reads every file version, commit message, identity, file name, ref name and tag of local branches,
+//! tags and `origin`, then the same in a mirror clone of `origin`: a host such as GitHub keeps pull request refs that
+//! the owner cannot delete, so a clean set of branches is not enough. The names come only from the `--client-names`
+//! file. A finding names the commit and the file, never the matched value.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -11,13 +11,9 @@ use std::path::Path;
 
 use regex::Regex;
 
-use crate::checks::shown;
-use crate::checks_remote::{LiveRemote, Remote};
-use crate::git::{base_name, git, pattern, slug_of};
+use crate::git::{base_name, pattern, slug_of};
+use crate::scan::{self, judged};
 use crate::{Options, Outcome};
-
-/// The refs of a clone that go public (the same as `emails`).
-const LOCAL_REFS: [&str; 3] = ["--branches", "--tags", "--remotes=origin"];
 
 /// Shorter names would match ordinary words.
 const MIN_NAME: usize = 3;
@@ -81,118 +77,39 @@ fn joined(name: &str) -> String {
     words(name).collect::<String>().to_lowercase()
 }
 
-/// Findings in the history of `repo` over `refs`, one per commit and file (or tag).
-fn scan(repo: &Path, refs: &[&str], needles: &Needles) -> io::Result<BTreeSet<String>> {
-    let mut hits = BTreeSet::new();
-    let mut args = vec![
-        "log",
-        "-p",
-        "-U0",
-        "--no-color",
-        "--no-textconv",
-        "--no-ext-diff",
-        "--diff-merges=first-parent",
-        "--format=%x01%h%n%B",
-    ];
-    args.extend_from_slice(refs);
-    let log = git(repo, &args)?;
-    let mut commit = "";
-    let mut place = "message".to_owned();
-    for line in log.lines() {
-        if let Some(sha) = line.strip_prefix('\u{1}') {
-            commit = sha;
-            "message".clone_into(&mut place);
-            continue;
-        }
-        if let Some(paths) = line.strip_prefix("diff --git ") {
-            let path = paths.rsplit_once(" b/").map_or(paths, |(_, path)| path);
-            // A file name that holds the value is not repeated.
-            if let Some(what) = needles.found(path) {
-                "a file".clone_into(&mut place);
-                hits.insert(format!("{commit} file name ({what})"));
-            } else {
-                path.clone_into(&mut place);
-            }
-            continue;
-        }
-        if let Some(what) = needles.found(line) {
-            hits.insert(format!("{commit} {place} ({what})"));
-        }
-    }
-    let tags = git(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%01%(objectname:short)%0a%(refname:short)%0a%(contents)",
-            "refs/tags",
-        ],
-    )?;
-    let mut tag = "";
-    for line in tags.lines() {
-        if let Some(sha) = line.strip_prefix('\u{1}') {
-            tag = sha;
-            continue;
-        }
-        if let Some(what) = needles.found(line) {
-            hits.insert(format!("tag at {tag} ({what})"));
-        }
-    }
-    Ok(hits)
-}
-
-/// Findings in a throwaway mirror clone of `url`, or `None` when it cannot be cloned.
-fn scan_mirror(
-    url: &str,
-    needles: &Needles,
-    remote: &dyn Remote,
-) -> io::Result<Option<BTreeSet<String>>> {
-    let folder = tempfile::tempdir()?;
-    let into = folder.path().join("mirror.git");
-    if !remote.mirror(url, &into) {
-        return Ok(None);
-    }
-    scan(&into, &["--all"], needles).map(Some)
-}
-
 /// No client name and no tailnet host in the history, the tags or `origin`'s other refs.
 ///
-/// Without a `--client-names` file only hosts are looked for, so a clean result is `unknown`; the same holds when
-/// `origin` cannot be read (or `--offline`).
+/// Without a name to look for only hosts are looked for, so a clean result is `unknown`; the same holds for a name
+/// too short to look for, a shallow clone and an `origin` that is not read.
 pub fn client_names(repo: &Path, options: &Options) -> io::Result<Outcome> {
     let own = slug_of(repo)?.map_or_else(
         || base_name(repo),
         |slug| slug.rsplit('/').next().unwrap_or_default().to_owned(),
     );
-    let needles = Needles::new(options.client_names.as_deref().unwrap_or_default(), &own)?;
-    let hits: Vec<String> = scan(repo, &LOCAL_REFS, &needles)?.into_iter().collect();
-    if !hits.is_empty() {
-        return Ok(Outcome::fail(shown(&hits)));
-    }
+    let listed = options.client_names.as_deref().unwrap_or_default();
+    let needles = Needles::new(listed, &own)?;
+    let history = scan::published(repo, options, !listed.is_empty(), &|_, line| {
+        needles.found(line).into_iter().collect()
+    })?;
+    let mut gaps = Vec::new();
     if options.client_names.is_none() {
-        return Ok(Outcome::unknown(
-            "no --client-names list: only tailnet hosts were looked for, none found",
+        gaps.push("no --client-names list: only tailnet hosts were looked for".to_owned());
+    } else if listed.is_empty() {
+        gaps.push(
+            "the --client-names list is empty: only tailnet hosts were looked for".to_owned(),
+        );
+    }
+    let short = listed.iter().filter(|name| name.len() < MIN_NAME).count();
+    if short > 0 {
+        gaps.push(format!(
+            "{short} name(s) shorter than {MIN_NAME} characters not looked for"
         ));
     }
-    let url = git(repo, &["remote", "get-url", "origin"])?;
-    let url = url.trim();
-    if url.is_empty() {
-        return Ok(Outcome::ok("history and tags clean (no origin)"));
-    }
-    if options.offline {
-        return Ok(Outcome::unknown(
-            "history and tags clean; origin's other refs not read (--offline)",
-        ));
-    }
-    let live = LiveRemote;
-    let remote: &dyn Remote = options.remote.as_deref().unwrap_or(&live);
-    Ok(match scan_mirror(url, &needles, remote)? {
-        None => Outcome::unknown("history and tags clean; origin could not be mirrored"),
-        Some(found) if found.is_empty() => {
-            Outcome::ok("history, tags and every ref of origin clean")
-        }
-        Some(found) => {
-            let found: Vec<String> = found.into_iter().collect();
-            Outcome::fail(format!("on origin only (a pull ref?): {}", shown(&found)))
-        }
-    })
+    Ok(judged(
+        &[],
+        Some(history),
+        gaps,
+        std::collections::BTreeSet::new(),
+        || "history, tags and every ref of origin clean".to_owned(),
+    ))
 }

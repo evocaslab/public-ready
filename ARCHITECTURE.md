@@ -27,7 +27,9 @@ All paths are under `crates/public-ready/src/`.
 | `cli.rs` | commands and flags |
 | `agent.rs` | the `check --json` report and the `agent-help` text |
 | `ommascore.rs` | `check --format ommascore`: the rows as `check-result/1` records and the `strict@1` verdict |
-| `checks.rs` | private paths, e-mails, licence and README, self-hosted runners |
+| `checks.rs` | private paths, e-mails, licence and README |
+| `scan.rs` | what is read: tracked files, the whole history, `origin`'s mirror; what was not read |
+| `runners.rs` | self-hosted runners, from the workflows' YAML |
 | `checks_files.rs` | checks on tracked files and the external tools they call |
 | `checks_history.rs` | `client-names` over history, tags and the refs of `origin` |
 | `checks_remote.rs` | GitHub, docs site, registry and the external scanner |
