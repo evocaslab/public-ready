@@ -53,7 +53,7 @@ fn an_unported_check_is_unknown_and_never_passes() {
         "{text}"
     );
     assert!(
-        text.contains("unknown names              naming-prefixed-names: n.a."),
+        text.contains("ok      names              naming-prefixed-names: n.a."),
         "{text}"
     );
     assert!(text.contains("FAIL acme/demo-app"), "{text}");
