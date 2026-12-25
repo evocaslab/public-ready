@@ -415,6 +415,52 @@ fn names_checks_npm_names_and_skips_private_ones() {
 }
 
 #[test]
+fn names_does_not_apply_without_a_published_package() {
+    let tmp = tempdir().expect("tempdir");
+    let cases: [(&str, &str, &str); 4] = [
+        ("no-manifest", "notes.txt", "no package here\n"),
+        (
+            "virtual-workspace",
+            "Cargo.toml",
+            "[workspace]\nmembers = []\n",
+        ),
+        ("nameless-npm", "package.json", "{\"scripts\": {}}"),
+        (
+            "broken-variant",
+            "variants/a/Cargo.toml",
+            "[package]\nname = \n",
+        ),
+    ];
+    for (repo_name, path, text) in cases {
+        let repo = make_repo(tmp.path(), &good_plus(&[(path, text)]), repo_name);
+        let result = state_of(names(&repo));
+        assert_eq!(result.state, State::Ok, "{repo_name}: {}", result.detail);
+        assert!(result.detail.contains("n.a."), "{}", result.detail);
+    }
+}
+
+#[test]
+fn names_is_unknown_when_a_manifest_cannot_be_read() {
+    let tmp = tempdir().expect("tempdir");
+    let cases = [
+        ("broken-cargo", "Cargo.toml", "[package]\nname = \n"),
+        ("broken-npm", "web/package.json", "{\"name\": "),
+        ("odd-npm", "package.json", "[]"),
+    ];
+    for (repo_name, path, text) in cases {
+        let repo = make_repo(tmp.path(), &good_plus(&[(path, text)]), repo_name);
+        let result = state_of(names(&repo));
+        assert_eq!(
+            result.state,
+            State::Unknown,
+            "{repo_name}: {}",
+            result.detail
+        );
+        assert!(result.detail.contains(path), "{}", result.detail);
+    }
+}
+
+#[test]
 fn names_library_prefix_applies_only_in_a_library_repo() {
     let tmp = tempdir().expect("tempdir");
     let core = good_plus(&[

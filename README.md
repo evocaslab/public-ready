@@ -103,7 +103,7 @@ Report a vulnerability privately, never in a public issue: see the
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | every job's `runs-on` is a GitHub-hosted label (also through the job's matrix list); another label fails; a runner group, another expression or invalid YAML is `unknown` |
 | `history-secrets` | ported | `gitleaks` over the history's patches, commit messages and tag messages; `unknown` without gitleaks, on a shallow clone (or when it exits with another code) |
-| `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) when the only manifests are private `package.json` files; `unknown` with no Cargo or npm package |
+| `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) with no Cargo or npm package to publish; `unknown` when there is none and a manifest cannot be read |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |
