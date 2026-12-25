@@ -6,6 +6,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 ## [Unreleased]
 
 - `private-paths` no longer reports the checked repo's own name (`owner/repo` or bare).
+- `names`: a repo with no Cargo or npm package to publish is `ok` (n.a.), no longer `unknown`; it stays `unknown`
+  when a manifest there cannot be read.
 
 Checks no longer say `ok` for what they did not look at. A repo that passed before can now turn red:
 
