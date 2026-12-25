@@ -182,7 +182,8 @@ names the commit and the file. A check is `unknown` when a part could not be rea
 ## Private names
 
 `--private-names FILE` holds one repo name (`owner/repo`) per line; blank lines and lines starting with `#` are
-ignored, case is ignored. A name found in a tracked file or the history fails `private-paths`. The file stays on your
+ignored, case is ignored. A name found in a tracked file or the history fails `private-paths`, except the checked
+repo's own name. The file stays on your
 machine: this repo never holds a real list. Without the flag, or with an empty list, a clean `private-paths` is
 `unknown`: nothing was looked for.
 
