@@ -76,6 +76,24 @@ fn private_repo_name_fails_only_with_the_list() {
 }
 
 #[test]
+fn the_repo_may_name_itself() {
+    let tmp = tempdir().expect("tempdir");
+    let note = "clone https://github.com/acme/demo-app.git\n";
+    let repo = make_repo(tmp.path(), &good_plus(&[("NOTES.md", note)]), "demo-app");
+    let own = ["acme/demo-app", "Demo-App"];
+    assert_eq!(
+        private_paths(&repo, &quick(&own)).expect("runs").state,
+        State::Ok
+    );
+    // Another listed name is still looked for.
+    let listed = ["acme/demo-app", "demo-app", "acme/demo"];
+    assert_eq!(
+        private_paths(&repo, &quick(&listed)).expect("runs").state,
+        State::Fail
+    );
+}
+
+#[test]
 fn many_hits_are_counted() {
     let tmp = tempdir().expect("tempdir");
     let note = format!("{}\n", home_path()).repeat(7);

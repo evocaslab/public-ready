@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- `private-paths` no longer reports the checked repo's own name (`owner/repo` or bare).
+
 Checks no longer say `ok` for what they did not look at. A repo that passed before can now turn red:
 
 - `private-paths` and `emails` read the whole history and every ref of `origin`: removed files, commit and tag

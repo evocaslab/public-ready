@@ -162,9 +162,10 @@ fn scope(quick: bool) -> &'static str {
 /// No private folder, absolute home path or private repo name in a tracked file or anywhere in the history.
 ///
 /// `options.private_names` (from the `--private-names` file) is the only source of names; with none, only the folder
-/// and home-path parts run and a clean result is `unknown`.
+/// and home-path parts run and a clean result is `unknown`. The checked repo's own name is left out: publishing the
+/// repo makes it public anyway.
 pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
-    let rules = PathRules::new(&options.private_names)?;
+    let rules = PathRules::new(&without_own(repo, &options.private_names))?;
     let (files, unread) = tracked_read(repo)?;
     let tree = tree_hits(&files, &|_, line| rules.found(line));
     let history = if options.quick {
@@ -175,7 +176,7 @@ pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
         })?)
     };
     let mut gaps: Vec<String> = unread_gap(&unread).into_iter().collect();
-    if rules.names.is_none() {
+    if options.private_names.iter().all(String::is_empty) {
         gaps.push(
             "no private names (--private-names is missing or empty): they were not looked for"
                 .to_owned(),
@@ -188,6 +189,23 @@ pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
             scope(options.quick)
         )
     }))
+}
+
+/// `names` without the repo's own `owner/repo` and bare name (from `origin`, else the folder).
+fn without_own(repo: &Path, names: &[String]) -> Vec<String> {
+    let slug = slug_of(repo).ok().flatten().map(|slug| slug.to_lowercase());
+    let bare = slug.as_deref().map_or_else(
+        || base_name(repo).to_lowercase(),
+        |slug| slug.rsplit('/').next().unwrap_or_default().to_owned(),
+    );
+    names
+        .iter()
+        .filter(|name| {
+            let name = name.to_lowercase();
+            name != bare && Some(&name) != slug.as_ref()
+        })
+        .cloned()
+        .collect()
 }
 
 /// Whether `domain` is outside the safe e-mail domains.
