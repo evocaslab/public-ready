@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/generated/banner-dark.svg">
+  <img alt="public-ready" src="brand/generated/banner.svg" width="96">
+</picture>
+
 # public-ready
 
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
