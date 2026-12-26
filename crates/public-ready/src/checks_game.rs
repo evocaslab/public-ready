@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::checks_files::{agent_integration, workflows};
 use crate::checks_remote::{Remote, registry_entry};
-use crate::git::{TrackedFile, base_name, pattern, slug_of, tracked_names, tracked_text};
+use crate::git::{base_name, pattern, slug_of, tracked_names, tracked_text};
 use crate::{Outcome, State};
 
 /// Where our games are played: the menu at the root, each game at `<repo>/`.
@@ -47,29 +47,64 @@ pub fn brand_kit(repo: &Path) -> io::Result<Outcome> {
     })
 }
 
-/// `workflows` of a game: the usual rule, or a check workflow and one that deploys the site.
+/// Whether some job of the workflow has no `if:` that asks a repository variable (`vars.`): a job that waits for one
+/// may never have run. Reads the usual layout (jobs indented by two spaces); any other layout counts as no such job.
+fn has_job_that_runs(workflow: &str) -> bool {
+    let mut in_jobs = false;
+    let mut in_condition = false;
+    let mut waits: Vec<bool> = Vec::new();
+    for line in workflow.lines() {
+        let text = line.trim_start();
+        if text.is_empty() || text.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - text.len();
+        if indent == 0 {
+            in_jobs = text.starts_with("jobs:");
+        } else if in_jobs && indent == 2 {
+            waits.push(false);
+            in_condition = false;
+        } else if in_jobs && indent == 4 {
+            in_condition = text.starts_with("if:");
+        }
+        if in_jobs
+            && in_condition
+            && text.contains("vars.")
+            && let Some(job) = waits.last_mut()
+        {
+            *job = true;
+        }
+    }
+    waits.contains(&false)
+}
+
+/// `workflows` of a game: a workflow that checks each pull request, and one that releases or deploys the site. A scan
+/// that a repository variable switches off checks nothing yet, so it is not the first one.
 pub fn game_workflows(repo: &Path) -> io::Result<Outcome> {
+    let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
+    let trigger = pattern(r"(?m)^\s*pull_request\s*:|^on:[^\n#]*\bpull_request\b")?;
+    let deploy = pattern(r"(?m)^[^#\n]*\bwrangler deploy\b")?;
+    let checked = tracked_text(repo)?.into_iter().any(|file| {
+        workflow.is_match(&file.name)
+            && trigger.is_match(&file.text)
+            && has_job_that_runs(&file.text)
+    });
+    if !checked {
+        return Ok(Outcome::fail(
+            "game: no workflow that checks a pull request without waiting for a repository variable",
+        ));
+    }
     let usual = workflows(repo)?;
     if usual.state == State::Ok {
         return Ok(usual);
     }
-    let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
-    let trigger =
-        pattern(r"(?m)^\s*(?:push|pull_request)\s*:|\bon:\s*\[?[^\n]*(?:push|pull_request)")?;
-    let deploy = pattern(r"(?m)^[^#\n]*\bwrangler deploy\b")?;
-    let flows: Vec<TrackedFile> = tracked_text(repo)?
+    let site = tracked_text(repo)?
         .into_iter()
-        .filter(|file| workflow.is_match(&file.name))
-        .collect();
-    let checked = flows.iter().any(|file| trigger.is_match(&file.text));
-    Ok(
-        match flows.iter().find(|file| deploy.is_match(&file.text)) {
-            Some(file) if checked => {
-                Outcome::ok(format!("game: {} deploys, nothing is released", file.name))
-            }
-            _ => usual,
-        },
-    )
+        .find(|file| workflow.is_match(&file.name) && deploy.is_match(&file.text));
+    Ok(match site {
+        Some(file) => Outcome::ok(format!("game: {} deploys, nothing is released", file.name)),
+        None => usual,
+    })
 }
 
 /// `agent-integration` of a game: nothing to integrate with, unless the package has a command or exports an API, or

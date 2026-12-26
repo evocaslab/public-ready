@@ -123,7 +123,8 @@ Report a vulnerability privately, never in a public issue: see the
 | `docs-site` | ported | the page answers at the org docs site; a private repo needs a Pages deploy workflow; never fails for a public repo; `--offline` is `unknown` |
 
 For a repo with `kind: game` in the registry (a small browser game, or the page that serves our games) four checks ask
-for the thing itself: `brand-kit` wants an icon and `TRADEMARKS.md`; `workflows` takes a workflow that runs
+for the thing itself: `brand-kit` wants an icon and `TRADEMARKS.md`; `workflows` wants a
+workflow that checks each pull request (a job that waits for a repository variable does not count) and takes one that runs
 `wrangler deploy` in place of a release; `agent-integration` holds only when the package has a command or exports an
 API; `docs-site` wants a README link to the address where the game is played, which must answer once the repo is public.
 

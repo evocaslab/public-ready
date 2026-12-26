@@ -40,7 +40,7 @@ const BEFORE: Fake = Fake {
 
 const DEPLOY: (&str, &str) = (
     ".github/workflows/deploy.yml",
-    "on:\n  push:\njobs:\n  site:\n    steps:\n      - run: pnpm exec wrangler deploy\n",
+    "on:\n  push:\n  pull_request:\njobs:\n  site:\n    steps:\n      - run: pnpm exec wrangler deploy\n",
 );
 const PLAIN: &str = r#"{"name": "demo", "private": true}"#;
 
@@ -93,15 +93,27 @@ fn a_game_shows_its_icon_and_says_what_its_name_is() {
 
 #[test]
 fn a_deploy_stands_for_a_release_only_for_a_game() {
-    let check = (".github/workflows/check.yml", "on:\n  push:\n");
-    let commented = (DEPLOY.0, "on:\n  push:\n# later: wrangler deploy\n");
+    let check = (
+        ".github/workflows/check.yml",
+        "on: [push, pull_request]\njobs:\n  check:\n    runs-on: x\n",
+    );
+    let release = (
+        ".github/workflows/release.yml",
+        "on:\n  push:\n    tags: ['v*']\njobs:\n  site:\n    runs-on: x\n",
+    );
+    let commented = (
+        DEPLOY.0,
+        "on:\n  pull_request:\njobs:\n  site:\n    runs-on: x\n# later: wrangler deploy\n",
+    );
     let by_hand = (
         DEPLOY.0,
-        "on:\n  workflow_dispatch:\n# x\n      - run: wrangler deploy\n",
+        "on:\n  workflow_dispatch:\njobs:\n  site:\n    steps:\n      - run: wrangler deploy\n",
     );
     let cases = [
         ("game", vec![DEPLOY], State::Ok),
         ("game", vec![check, by_hand], State::Ok),
+        ("game", vec![check, release], State::Ok),
+        ("game", vec![release], State::Fail),
         ("game", vec![by_hand], State::Fail),
         ("game", vec![check], State::Fail),
         ("game", vec![commented], State::Fail),
@@ -110,6 +122,27 @@ fn a_deploy_stands_for_a_release_only_for_a_game() {
     for (kind, files, expected) in cases {
         let found = answer("workflows", kind, &good_plus(&files), BEFORE);
         assert_eq!(found.state, expected, "{kind} {files:?}: {}", found.detail);
+    }
+}
+
+#[test]
+fn a_scan_that_waits_for_a_variable_checks_no_game() {
+    let release = (
+        ".github/workflows/release.yml",
+        "on:\n  push:\n    tags: ['v*']\njobs:\n  site:\n    runs-on: x\n",
+    );
+    let waiting = "on:\n  pull_request:\njobs:\n  scan:\n    if: >-\n      vars.SCAN == 'true'\n    runs-on: x\n";
+    let on_a_step = "on:\n  pull_request:\njobs:\n  scan:\n    runs-on: x\n    steps:\n      - run: x\n        if: vars.SCAN\n";
+    let one_runs = format!("{waiting}  check:\n    runs-on: x\n");
+    let cases = [
+        (waiting, State::Fail),
+        (on_a_step, State::Ok),
+        (one_runs.as_str(), State::Ok),
+    ];
+    for (scan, expected) in cases {
+        let files = good_plus(&[release, (".github/workflows/scan.yml", scan)]);
+        let found = answer("workflows", "game", &files, BEFORE);
+        assert_eq!(found.state, expected, "{scan}: {}", found.detail);
     }
 }
 
