@@ -4,6 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use public_ready::checks_remote::Remote;
+use serde_json::Value;
+
 /// The author and committer address of a fixture commit: a reserved name, so it is a safe domain.
 pub const SAFE_IDENTITY: &str = "claude@agent.invalid";
 
@@ -81,6 +84,36 @@ pub fn make_repo_as(tmp: &Path, files: &[(&str, &str)], name: &str, identity: &s
 /// `make_repo_as` with the safe identity.
 pub fn make_repo(tmp: &Path, files: &[(&str, &str)], name: &str) -> PathBuf {
     make_repo_as(tmp, files, name, SAFE_IDENTITY)
+}
+
+/// Drop `origin`, so nothing of a check depends on the network.
+pub fn without_origin(repo: &Path) {
+    git(repo, &["remote", "remove", "origin"], SAFE_IDENTITY);
+}
+
+/// An origin whose "mirror" is a local repo.
+#[derive(Debug)]
+pub struct Origin(pub PathBuf);
+
+impl Remote for Origin {
+    fn gh_get(&self, _path: &str) -> (u16, Option<Value>) {
+        (0, None)
+    }
+
+    fn http_status(&self, _url: &str) -> u16 {
+        0
+    }
+
+    fn mirror(&self, _url: &str, into: &Path) -> bool {
+        let source = self.0.to_str().expect("utf-8 path");
+        let target = into.to_str().expect("utf-8 path");
+        git(
+            &self.0,
+            &["clone", "-q", "--mirror", source, target],
+            SAFE_IDENTITY,
+        );
+        true
+    }
 }
 
 /// `GOOD` plus `extra` files.

@@ -103,7 +103,7 @@ Report a vulnerability privately, never in a public issue: see the
 | `license-readme` | ported | a LICENSE and a README that names the project |
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | every job's `runs-on` is a GitHub-hosted label (also through the job's matrix list); another label fails; a runner group, another expression or invalid YAML is `unknown` |
-| `history-secrets` | ported | `gitleaks` over the history's patches, commit messages and tag messages; `unknown` without gitleaks, on a shallow clone (or when it exits with another code) |
+| `history-secrets` | ported | `gitleaks` over the history's patches, commit messages and tag messages, also on every ref of a mirror clone of `origin` (pull refs), with gitleaks' default rules and the rules the repo adds; a finding that the repo's own `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown` and listed as silenced by the repo; `unknown` without gitleaks, on a shallow clone, with `--offline`, when `origin` cannot be cloned (or when gitleaks exits with another code) |
 | `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) with no Cargo or npm package to publish; `unknown` when there is none and a manifest cannot be read |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
@@ -138,8 +138,8 @@ just dev-run descriptions evocaslab --registry ../registry
 
 - `fresh-history plan REPO [--root DIR]` prints what a one-commit copy would carry and leave behind (history,
   untracked files, links, submodules), warns about private-looking tracked paths and lists the maintainer's next steps.
-  `apply REPO TARGET` copies the tracked files into a new repo with one commit, verifies them byte for byte and prints
-  the next steps. It refuses an existing target or a source with uncommitted changes; the old repo is never touched.
+  `apply REPO TARGET` copies the tracked files, also those an ignore rule names, into a new repo with one commit,
+  compares the two commits byte for byte and prints the next steps. It refuses an existing target or a source with uncommitted changes; the old repo is never touched.
   `REPO` is a folder, `owner/repo` or a bare name looked up under `--root/repos/*/`. Exit 1 on any refusal or failure.
 - `identity-leak [check|config] [REPO...] [--root DIR] [--host NAME...]` reads every `--root/repos/<owner>/<repo>` clone
   (and the root itself when no `REPO` is named). `check` prints `owner/repo: N` flagged commits and one indented line

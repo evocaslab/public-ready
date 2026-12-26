@@ -26,6 +26,7 @@ pub mod ommascore;
 pub mod private_names;
 pub mod runners;
 pub mod scan;
+pub mod secrets;
 
 use std::fmt;
 use std::io;
@@ -185,7 +186,7 @@ pub fn run_checks(repo: &Path, options: &Options) -> Vec<Row> {
 
 fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
     let result = match id {
-        "history-secrets" => checks_files::history_secrets(repo),
+        "history-secrets" => secrets::history_secrets(repo, options),
         "names" => checks_files::names(repo),
         "package-names" => checks_files::package_names(repo),
         "agents-disclosure" => checks_files::agents_disclosure(repo),

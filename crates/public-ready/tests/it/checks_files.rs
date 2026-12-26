@@ -4,12 +4,13 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host};
-use public_ready::State;
+use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host, without_origin};
 use public_ready::checks_files::{
     agent_entry, agent_integration, agents_disclosure, ai_disclosure, architecture_docs,
-    backlog_files, brand_kit, dossier_with, history_secrets_with, names, package_names, workflows,
+    backlog_files, brand_kit, dossier_with, names, package_names, workflows,
 };
+use public_ready::secrets::history_secrets_with;
+use public_ready::{Options, State};
 use tempfile::tempdir;
 
 #[test]
@@ -613,19 +614,21 @@ fn package_names_test_fixtures_and_samples_skipped() {
 fn history_secrets_follows_the_tool_exit_code() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    without_origin(&repo);
+    let options = Options::default();
     let tools = tempdir().expect("tempdir");
     let clean = fake_tool(tools.path(), "", 0);
     assert_eq!(
-        state_of(history_secrets_with(&repo, &clean)).state,
+        state_of(history_secrets_with(&repo, &options, &clean)).state,
         State::Ok
     );
     let found = fake_tool(tools.path(), "", 1);
     assert_eq!(
-        state_of(history_secrets_with(&repo, &found)).state,
+        state_of(history_secrets_with(&repo, &options, &found)).state,
         State::Fail
     );
     let broken = fake_tool(tools.path(), "", 3);
-    let result = state_of(history_secrets_with(&repo, &broken));
+    let result = state_of(history_secrets_with(&repo, &options, &broken));
     assert_eq!(result.state, State::Unknown);
     assert_eq!(result.detail, "gitleaks exited 3");
 }
@@ -634,7 +637,12 @@ fn history_secrets_follows_the_tool_exit_code() {
 fn history_secrets_without_the_tool_is_unknown() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
-    let result = state_of(history_secrets_with(&repo, &missing_tool()));
+    without_origin(&repo);
+    let result = state_of(history_secrets_with(
+        &repo,
+        &Options::default(),
+        &missing_tool(),
+    ));
     assert_eq!(result.state, State::Unknown);
     assert_eq!(result.detail, "gitleaks is not installed");
 }
@@ -661,10 +669,14 @@ fn history_secret_fails_even_when_deleted_from_tip() {
     );
     git(&repo, &["rm", "-q", "conf.txt"], SAFE_IDENTITY);
     git(&repo, &["commit", "-q", "-m", "drop"], SAFE_IDENTITY);
-    let result = state_of(history_secrets_with(&repo, Path::new("gitleaks")));
+    without_origin(&repo);
+    let options = Options::default();
+    let gitleaks = Path::new("gitleaks");
+    let result = state_of(history_secrets_with(&repo, &options, gitleaks));
     assert_eq!(result.state, State::Fail, "{}", result.detail);
     let clean = make_repo(tmp.path(), &GOOD, "clean-app");
-    let result = state_of(history_secrets_with(&clean, Path::new("gitleaks")));
+    without_origin(&clean);
+    let result = state_of(history_secrets_with(&clean, &options, gitleaks));
     assert_eq!(result.state, State::Ok, "{}", result.detail);
 }
 

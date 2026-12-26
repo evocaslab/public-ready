@@ -23,6 +23,8 @@ mod false_pass;
 #[cfg(test)]
 mod history_identity;
 #[cfg(test)]
+mod history_secrets;
+#[cfg(test)]
 mod ommascore;
 #[cfg(test)]
 mod private_names;

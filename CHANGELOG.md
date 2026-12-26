@@ -22,6 +22,14 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
 - `self-hosted`: any `runs-on` label that is not GitHub's (label lists and bare labels) is `fail`; a runner group,
   an expression whose values are not in the job's matrix or a workflow that is not valid YAML is `unknown`.
 - `history-secrets` also scans commit and tag messages.
+- `history-secrets` reads the history with gitleaks' default rules, not with the checked repo's settings. What only the
+  repo's `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown`, listed as "silenced by
+  the repo"; rules the repo adds still count. Files that `.gitattributes` marks as binary are read too.
+- `history-secrets` reads every ref of `origin`, pull refs included, and is `unknown` with `--offline` (when there is an
+  `origin`) or when `origin` cannot be cloned.
+- `fresh-history apply` also commits tracked files that an ignore rule names, and compares the new commit with the
+  source's commit: a file that is missing or differs there is a failure.
+- Library: `history_secrets` moved from `checks_files` to `secrets` and takes the `Options`.
 - `package-names` is `unknown` for a manifest that does not parse, and no longer counts a name allowed by
   `allowed-names.toml` as prefixed.
 - A private name, client name or personal address is cut out of every detail.

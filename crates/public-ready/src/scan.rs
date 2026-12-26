@@ -110,7 +110,7 @@ pub(crate) fn as_stdin(text: &str) -> io::Result<Stdio> {
 }
 
 /// The standard output of a `git` call that must succeed.
-fn read_git(repo: &Path, args: &[&str], input: Option<&str>) -> io::Result<String> {
+pub(crate) fn read_git(repo: &Path, args: &[&str], input: Option<&str>) -> io::Result<String> {
     let mut command = command(repo, args);
     if let Some(input) = input {
         command.stdin(as_stdin(input)?);
