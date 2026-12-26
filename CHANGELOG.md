@@ -35,15 +35,18 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
 - A private name, client name or personal address is cut out of every detail.
 - `self-hosted`: a job that calls a workflow of another repo is `unknown`, since its runner is not seen.
 - `agents-disclosure` reads instruction files of any size and encoding up to 10 MB; one it cannot read is `unknown`.
-- A compressed file (by name or by content) or a Git LFS pointer anywhere in the history makes `private-paths`, `emails`,
-  `client-names` and `history-secrets` `unknown`: its content is not read.
+- `private-paths`, `emails`, `client-names` and `history-secrets` are `unknown` for a history with a file that is not
+  Unicode text from end to end, a PNG or an icon with only known, uncompressed parts: archives, PDFs, JPEGs, fonts,
+  programs, older text encodings and Git LFS pointers. Accept each such file version with `--accepted`.
 - `history-secrets` also reads binary and UTF-16 files, lock files (their checksums left out), changes made in a merge
   commit, tagged files, and the names of files, refs and people. A finding names the object id and gitleaks' rule.
 - `history-secrets` is `unknown`, not `fail`, for a `.gitleaks.toml` that does not load, and `unknown` when git stops
   the scan early.
 - Every history check ignores this clone's `info/grafts` and replace refs.
-- `check --accepted FILE`: a list, kept outside the checked repo, of findings a person accepts, each for one exact git
-  object and with a reason.
+- `check --accepted FILE`: a list, kept outside the checked repo, of findings a person accepts. An entry covers one
+  finding: git object, place, rule and a fingerprint of the value, with a reason. `history-secrets` lists every finding
+  with these, never the value.
+- `history-secrets` gives gitleaks long texts in overlapping pieces, so a key at the border of two is found.
 - Library: `Options` has the new field `accepted`.
 - No longer findings: a Windows path with a placeholder (`C:\Users\<you>`), and names such as `logo@dark.png` or
   `getty@tty1.service`.

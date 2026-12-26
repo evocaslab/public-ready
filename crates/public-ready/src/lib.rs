@@ -19,6 +19,7 @@ pub mod checks_history;
 pub mod checks_licensing;
 pub mod checks_remote;
 pub mod cli;
+mod content;
 pub mod descriptions;
 pub mod fresh_history;
 pub mod git;

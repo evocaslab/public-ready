@@ -10,7 +10,9 @@
 //! `.gitleaksignore` of the folder it scans, whatever `--gitleaks-ignore-path` says, and git leaves files that a
 //! checked-out `.gitattributes` marks `-diff` out of the patches, so the target is the git directory. A config that
 //! does not load exits 1, so a finding gets an exit code of its own. Any
-//! warning of git ends `gitleaks git` early with exit 0 and an `ERR` line.
+//! warning of git ends `gitleaks git` early with exit 0 and an `ERR` line. `gitleaks dir` and `stdin` read a file in parts
+//! of 100 to 125 KB and miss a key that lies across a border, so each file it gets is smaller, and longer texts are cut
+//! into pieces that overlap.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -20,8 +22,10 @@ use std::process::Command;
 
 use regex::Regex;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
-use crate::checks::{is_lock_file, shown};
+use crate::accepted::Exact;
+use crate::checks::is_lock_file;
 use crate::git::{pattern, whole_history};
 use crate::scan::{
     MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, read_git, texts,
@@ -38,8 +42,12 @@ const FOUND: i32 = 42;
 const BAD_CONFIG: &str = "gitleaks does not run with the repo's .gitleaks.toml";
 
 /// How much text one file for gitleaks holds, and how much is on disk before it is scanned.
-const FILE_SIZE: usize = 1_000_000;
+const FILE_SIZE: usize = 90_000;
 const BATCH_SIZE: usize = 128_000_000;
+
+/// The longest piece of one text, and how much of it the next piece repeats at most (at least half of it).
+const PIECE: usize = 80_000;
+const OVERLAP: usize = 16_000;
 
 /// Between two texts, and first in a file, so none is taken for a binary by its first bytes.
 const PART: &str = "-\n";
@@ -81,13 +89,22 @@ struct Raw {
     file: String,
     line: usize,
     rule: String,
+    fingerprint: String,
 }
 
-/// One finding: what it is in, where, and by which rule.
+/// The start of the SHA-256 of `value`: enough to tell two values apart, and not the value.
+fn fingerprint(value: &str) -> String {
+    let sum = Sha256::digest(value.as_bytes());
+    sum.iter()
+        .take(8)
+        .fold(String::new(), |text, byte| format!("{text}{byte:02x}"))
+}
+
+/// One finding: what an entry of the accepted list would name, and where a person finds it.
 struct Finding {
-    /// The git object id; the commit and path when git does not know one.
-    object: String,
-    rule: String,
+    /// The object is the commit and path when git does not know its id.
+    exact: Exact,
+    /// The commit and path, or what the text is.
     place: String,
     /// The paths the object had; for a file name that path, empty for a message, an identity or a ref name.
     paths: Vec<String>,
@@ -154,7 +171,7 @@ impl Gitleaks<'_> {
             return Err(error.into());
         }
         command
-            .args(["--redact", "--no-banner", "--no-color"])
+            .args(["--no-banner", "--no-color"])
             .args(["--report-format", "json"])
             .arg(format!("--exit-code={FOUND}"))
             .arg("--report-path")
@@ -223,6 +240,7 @@ impl Gitleaks<'_> {
                         .and_then(|line| line.try_into().ok())
                         .unwrap_or_default(),
                     rule: text("RuleID"),
+                    fingerprint: fingerprint(&text("Secret")),
                 }
             })
             .collect();
@@ -232,6 +250,7 @@ impl Gitleaks<'_> {
                 file: "a place gitleaks did not report".to_owned(),
                 line: 0,
                 rule: "no rule".to_owned(),
+                fingerprint: String::new(),
             });
         }
         found
@@ -246,9 +265,13 @@ impl Gitleaks<'_> {
                 let at = format!("{}:{}", raw.commit, raw.file);
                 let short: String = raw.commit.chars().take(8).collect();
                 Finding {
-                    object: full_id(folder, &at).unwrap_or(at),
-                    rule: raw.rule,
-                    place: format!("{short} {}:{}", raw.file, raw.line),
+                    exact: Exact {
+                        object: full_id(folder, &at).unwrap_or(at),
+                        finding: raw.rule,
+                        place: format!("line {}", raw.line),
+                        fingerprint: raw.fingerprint,
+                    },
+                    place: format!("{short} {}", raw.file),
                     paths: vec![raw.file],
                 }
             })
@@ -259,12 +282,12 @@ impl Gitleaks<'_> {
     fn texts(
         &self,
         folder: &Path,
-        seen: &mut BTreeSet<String>,
+        seen: &mut Seen,
         opaque: &mut Opaque,
     ) -> Result<(Vec<Finding>, Vec<Finding>, String), Stop> {
         let mut batch = Batch::new(self)?;
         let read = texts(folder, &mut |id, places, text| {
-            if seen.insert(id.to_owned()) {
+            if seen.files.insert(id.to_owned()) {
                 batch.file(id, places, text)
             } else {
                 Ok(())
@@ -294,29 +317,31 @@ impl Gitleaks<'_> {
             } else {
                 Vec::new()
             };
+            // Two names at one commit are two places; the name itself may hold the key.
+            let place = if whole(first) {
+                Place::Message(first.what)
+            } else {
+                Place::Name(format!("{} {}", first.what, fingerprint(&first.text)))
+            };
             batch.add(
                 &first.at,
                 format!("{} {}", first.at, first.what),
+                place,
                 paths,
                 &text,
             )?;
         }
         let mut elsewhere = batch.finish()?;
         for finding in &mut elsewhere {
-            if let Some(id) = full_id(folder, &finding.object) {
-                finding.object = id;
+            if let Some(id) = full_id(folder, &finding.exact.object) {
+                finding.exact.object = id;
             }
         }
         Ok((in_files, elsewhere, outside))
     }
 
-    /// Everything found in the git directory `folder`; `seen` are the file versions already read.
-    fn history(
-        &self,
-        folder: &Path,
-        seen: &mut BTreeSet<String>,
-        opaque: &mut Opaque,
-    ) -> Result<Found, Stop> {
+    /// Everything found in the git directory `folder`; `seen` is what was already read.
+    fn history(&self, folder: &Path, seen: &mut Seen, opaque: &mut Opaque) -> Result<Found, Stop> {
         let (mut in_files, elsewhere, outside) = self.texts(folder, seen, opaque)?;
         let default = self.patches(folder, Settings::Default)?;
         let mut found = Found::default();
@@ -333,7 +358,13 @@ impl Gitleaks<'_> {
             }
         }
         let by_default = by_path(&default);
-        in_files.extend(default);
+        // The patches add what the texts did not show; the same value there is the same finding.
+        seen.values.extend(in_files.iter().map(value_of));
+        in_files.extend(
+            default
+                .into_iter()
+                .filter(|one| !seen.values.contains(&value_of(one))),
+        );
         let secret_names: BTreeSet<String> = elsewhere
             .iter()
             .flat_map(|finding| finding.paths.clone())
@@ -345,27 +376,34 @@ impl Gitleaks<'_> {
                 let gone = finding
                     .paths
                     .iter()
-                    .any(|path| hidden.contains(&(path.clone(), finding.rule.clone())));
+                    .any(|path| hidden.contains(&(path.clone(), finding.exact.finding.clone())));
                 found.add(finding, gone);
             }
             for finding in elsewhere {
-                let gone = !said.iter().any(|raw| raw.rule == finding.rule);
+                let gone = !said.iter().any(|raw| raw.rule == finding.exact.finding);
                 found.add(finding, gone);
             }
             // Rules the repo adds.
-            let known: BTreeSet<String> = found.loud.iter().map(|one| one.rule.clone()).collect();
+            let known: BTreeSet<String> = found
+                .loud
+                .iter()
+                .map(|one| one.exact.finding.clone())
+                .collect();
             for raw in said {
                 if !known.contains(&raw.rule) {
                     let place = "a message, identity or name".to_owned();
                     found.loud.push(Finding {
-                        object: String::new(),
-                        rule: raw.rule,
+                        exact: raw.nowhere(),
                         place,
                         paths: Vec::new(),
                     });
                 }
             }
-            found.loud.extend(patches);
+            found.loud.extend(
+                patches
+                    .into_iter()
+                    .filter(|one| !seen.values.contains(&value_of(one))),
+            );
         } else {
             found.loud.extend(in_files);
             found.loud.extend(elsewhere);
@@ -376,6 +414,38 @@ impl Gitleaks<'_> {
             }
         }
         Ok(found)
+    }
+}
+
+/// What the history of the clone already showed when that of `origin` is read.
+#[derive(Default)]
+struct Seen {
+    /// The ids of the file versions.
+    files: BTreeSet<String>,
+    /// The values found in them, as [`value_of`] names them.
+    values: BTreeSet<(String, String, String)>,
+}
+
+/// The object, rule and fingerprint of a finding, wherever in the object it is.
+fn value_of(finding: &Finding) -> (String, String, String) {
+    let Exact {
+        object,
+        finding,
+        fingerprint,
+        ..
+    } = &finding.exact;
+    (object.clone(), finding.clone(), fingerprint.clone())
+}
+
+impl Raw {
+    /// This finding, when the object it is in is not known.
+    fn nowhere(self) -> Exact {
+        Exact {
+            object: String::new(),
+            finding: self.rule,
+            place: String::new(),
+            fingerprint: self.fingerprint,
+        }
     }
 }
 
@@ -394,7 +464,7 @@ fn by_path(found: &[Finding]) -> BTreeSet<(String, String)> {
     found
         .iter()
         .flat_map(|finding| {
-            let rule = &finding.rule;
+            let rule = &finding.exact.finding;
             finding
                 .paths
                 .iter()
@@ -410,13 +480,54 @@ fn full_id(folder: &Path, name: &str) -> Option<String> {
     Some(id.trim().to_owned()).filter(|id| !id.is_empty())
 }
 
+/// What a text is, for the place of a finding in it.
+#[derive(Clone)]
+enum Place {
+    /// A file version.
+    File,
+    /// A message, of a commit or a tag.
+    Message(&'static str),
+    /// A name or an identity, with a fingerprint of the whole.
+    Name(String),
+}
+
 /// Which object the lines of a file for gitleaks come from.
+#[derive(Clone)]
 struct Entry {
     /// The line before the text in that file, from 1.
     before: usize,
+    /// The lines of the text before this piece of it.
+    skipped: usize,
     object: String,
+    /// The commit and path, or what the text is.
     place: String,
+    within: Place,
     paths: Vec<String>,
+}
+
+/// The first piece of a text longer than [`PIECE`], and where the next one starts. Both borders are at the end of a line,
+/// else of a word, when there is one near, so half a key is not taken for a key.
+fn cut(text: &str) -> (&str, usize) {
+    let near = |from: usize, to: usize, last: bool| {
+        let (from, to) = (text.floor_char_boundary(from), text.floor_char_boundary(to));
+        let part = text.get(from..to).unwrap_or_default();
+        let find = |border: fn(char) -> bool| {
+            let mut found = part.match_indices(border);
+            if last {
+                found.next_back()
+            } else {
+                found.next()
+            }
+        };
+        find(|c| c == '\n')
+            .or_else(|| find(char::is_whitespace))
+            .map_or(if last { to } else { from }, |(at, border)| {
+                from + at + border.len()
+            })
+    };
+    let end = near(PIECE / 2, PIECE, true);
+    let next = near(end - OVERLAP, end - OVERLAP / 2, false);
+    (text.get(..end).unwrap_or(text), next)
 }
 
 /// Texts written to files that gitleaks scans together.
@@ -464,9 +575,9 @@ impl<'a> Batch<'a> {
         let place = format!("{commit} {path}");
         let done = if places.keys().all(locked) {
             let text = self.checksum.replace_all(text, "checksum").into_owned();
-            self.add(id, place, paths, &text)
+            self.add(id, place, Place::File, paths, &text)
         } else {
-            self.add(id, place, paths, text)
+            self.add(id, place, Place::File, paths, text)
         };
         done.map_err(|stop| {
             self.stopped = Some(stop);
@@ -478,28 +589,46 @@ impl<'a> Batch<'a> {
         &mut self,
         object: &str,
         place: String,
+        within: Place,
         paths: Vec<String>,
         text: &str,
     ) -> Result<(), Stop> {
-        self.text.push_str(PART);
-        self.lines += 1;
-        self.entries.push(Entry {
-            before: self.lines,
+        let mut entry = Entry {
+            before: 0,
+            skipped: 0,
             object: object.to_owned(),
             place,
+            within,
             paths,
-        });
-        self.text.push_str(text);
-        if !text.ends_with('\n') {
-            self.text.push('\n');
+        };
+        let mut rest = text;
+        while rest.len() > PIECE {
+            let (piece, next) = cut(rest);
+            self.put(entry.clone(), piece)?;
+            let (gone, left) = rest.split_at(next);
+            entry.skipped += gone.matches('\n').count();
+            rest = left;
         }
-        self.lines += text.lines().count();
-        if self.text.len() >= FILE_SIZE {
+        self.put(entry, rest)
+    }
+
+    /// One piece of a text, never across two files.
+    fn put(&mut self, mut entry: Entry, piece: &str) -> Result<(), Stop> {
+        if self.text.len() + piece.len() > FILE_SIZE {
             self.write()?;
         }
         if self.size >= BATCH_SIZE {
             self.scan()?;
         }
+        self.text.push_str(PART);
+        self.lines += 1;
+        entry.before = self.lines;
+        self.entries.push(entry);
+        self.text.push_str(piece);
+        if !piece.ends_with('\n') {
+            self.text.push('\n');
+        }
+        self.lines += piece.lines().count();
         Ok(())
     }
 
@@ -526,16 +655,29 @@ impl<'a> Batch<'a> {
                     entries.get(after.checked_sub(1)?)
                 });
             self.found.push(match entry {
-                Some(entry) => Finding {
-                    object: entry.object.clone(),
-                    rule: raw.rule,
-                    place: format!("{}:{}", entry.place, raw.line - entry.before),
-                    paths: entry.paths.clone(),
-                },
+                Some(entry) => {
+                    let line = entry.skipped + raw.line - entry.before;
+                    let (place, within) = match &entry.within {
+                        Place::File => (format!("{}:{line}", entry.place), format!("line {line}")),
+                        Place::Message(what) => {
+                            (entry.place.clone(), format!("{what} line {line}"))
+                        }
+                        Place::Name(name) => (entry.place.clone(), name.clone()),
+                    };
+                    Finding {
+                        exact: Exact {
+                            object: entry.object.clone(),
+                            finding: raw.rule,
+                            place: within,
+                            fingerprint: raw.fingerprint,
+                        },
+                        place,
+                        paths: entry.paths.clone(),
+                    }
+                }
                 None => Finding {
-                    object: String::new(),
-                    rule: raw.rule,
-                    place: raw.file,
+                    place: raw.file.clone(),
+                    exact: raw.nowhere(),
                     paths: Vec::new(),
                 },
             });
@@ -570,15 +712,25 @@ pub fn history_secrets_with(repo: &Path, options: &Options, program: &Path) -> i
     }
 }
 
-/// The findings a person has not accepted, one per object and rule, in words.
+/// Every finding a person has not accepted, with all that an entry for it needs; never the value.
 fn listed(found: Vec<Finding>, options: &Options) -> Vec<String> {
-    let left: BTreeMap<(String, String), String> = found
+    let left: BTreeMap<Exact, String> = found
         .into_iter()
-        .filter(|finding| !options.accepted.holds(&finding.object, &finding.rule))
-        .map(|finding| ((finding.object, finding.rule), finding.place))
+        .filter(|finding| !options.accepted.holds(&finding.exact))
+        .map(|finding| (finding.exact, finding.place))
         .collect();
     left.into_iter()
-        .map(|((object, rule), place)| format!("{place} ({rule}, object {object})"))
+        .map(|(exact, place)| {
+            let Exact {
+                object,
+                finding,
+                place: within,
+                fingerprint,
+            } = exact;
+            format!(
+                "{place} ({finding}, object {object}, place {within}, fingerprint {fingerprint})"
+            )
+        })
         .collect()
 }
 
@@ -589,7 +741,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
         folder: tempfile::tempdir()?,
     };
     fs::write(gitleaks.rules(), DEFAULT_RULES)?;
-    let mut seen = BTreeSet::new();
+    let mut seen = Seen::default();
     let mut opaque = Opaque::new();
     let own = read_git(
         repo,
@@ -602,7 +754,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
     if !loud.is_empty() {
         return Ok(Outcome::fail(format!(
             "gitleaks found a secret in the history: {}",
-            shown(&loud)
+            loud.join(", ")
         )));
     }
     let mut gaps = Vec::new();
@@ -620,7 +772,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
             if !loud.is_empty() {
                 return Ok(Outcome::fail(format!(
                     "gitleaks found a secret on origin only (a pull ref?): {}",
-                    shown(&loud)
+                    loud.join(", ")
                 )));
             }
             found.silenced.extend(there.silenced);
@@ -637,7 +789,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
         notes.push(format!(
             "{} finding(s) silenced by the repo's own gitleaks settings, read each: {}",
             silenced.len(),
-            shown(&silenced)
+            silenced.join(", ")
         ));
     }
     if !gaps.is_empty() {

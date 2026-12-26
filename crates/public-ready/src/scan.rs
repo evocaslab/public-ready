@@ -13,9 +13,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use crate::accepted::{Accepted, NOT_READ};
+use crate::accepted::Accepted;
 use crate::checks::shown;
 use crate::checks_remote::{LiveRemote, Remote};
+use crate::content;
 use crate::git::{TrackedFile, git, whole_history};
 use crate::{Options, Outcome};
 
@@ -24,9 +25,6 @@ pub type Opaque = BTreeMap<String, (String, &'static str)>;
 
 /// Largest file or file version read, in bytes; a larger one is a gap.
 pub const MAX_BLOB: u64 = 10_000_000;
-
-/// The shortest run of printable characters read from a binary file.
-const MIN_RUN: usize = 6;
 
 /// Where a line of the history stands.
 #[derive(Clone, Copy, Debug)]
@@ -130,66 +128,6 @@ pub fn is_shallow(repo: &Path) -> io::Result<bool> {
     Ok(read_git(repo, &["rev-parse", "--is-shallow-repository"], None)?.trim() == "true")
 }
 
-fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units = bytes.as_chunks::<2>().0.iter().copied().map(unit);
-    char::decode_utf16(units)
-        .map(|found| found.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect()
-}
-
-/// The text of a file: UTF-8, UTF-16 or UTF-32 as text, anything else with NUL bytes as its printable runs.
-#[must_use]
-pub fn decode(bytes: &[u8]) -> String {
-    let zeros = |skip: usize, step: usize| {
-        bytes
-            .iter()
-            .skip(skip)
-            .step_by(step)
-            .filter(|byte| **byte == 0)
-            .count()
-    };
-    let all = zeros(0, 1);
-    if all.saturating_mul(10) > bytes.len().saturating_mul(6) {
-        // UTF-32: two zeros of every four bytes at one end, hardly any in the low byte at the other.
-        let unit = bytes.len() / 4;
-        let full = |skip: usize| zeros(skip, 4).saturating_mul(10) >= unit.saturating_mul(9);
-        let low = |skip: usize| zeros(skip, 4).saturating_mul(2) < unit;
-        let wide = (full(2) && full(3) && low(0)) || (full(0) && full(1) && low(3));
-        // Elsewhere NULs part one field from the next.
-        let kept: Vec<u8> = if wide {
-            bytes.iter().copied().filter(|byte| *byte != 0).collect()
-        } else {
-            bytes
-                .iter()
-                .map(|byte| if *byte == 0 { b'\n' } else { *byte })
-                .collect()
-        };
-        return String::from_utf8_lossy(&kept).into_owned();
-    }
-    match bytes {
-        [0xFF, 0xFE, rest @ ..] => return utf16(rest, u16::from_le_bytes),
-        [0xFE, 0xFF, rest @ ..] => return utf16(rest, u16::from_be_bytes),
-        _ if all == 0 => return String::from_utf8_lossy(bytes).into_owned(),
-        _ => {}
-    }
-    let half = bytes.len() / 2;
-    let (even, odd) = (zeros(0, 2), zeros(1, 2));
-    let mostly = |count: usize| count.saturating_mul(10) > half.saturating_mul(3);
-    let hardly = |count: usize| count.saturating_mul(10) < half;
-    if mostly(odd) && hardly(even) {
-        return utf16(bytes, u16::from_le_bytes);
-    }
-    if mostly(even) && hardly(odd) {
-        return utf16(bytes, u16::from_be_bytes);
-    }
-    let runs: Vec<String> = bytes
-        .split(|byte| !(byte.is_ascii_graphic() || *byte == b' ' || *byte == b'\t'))
-        .filter(|run| run.len() >= MIN_RUN)
-        .map(|run| String::from_utf8_lossy(run).into_owned())
-        .collect();
-    runs.join("\n")
-}
-
 /// Every tracked file decoded, and the paths that could not be read (too large, missing or unreadable).
 ///
 /// A symlink's text is its target; a submodule is another repo and is left out.
@@ -204,7 +142,7 @@ pub fn tracked_read(repo: &Path) -> io::Result<(Vec<TrackedFile>, Vec<String>)> 
                 fs::read_link(&path).map(|target| (target.to_string_lossy().into_owned(), None))
             }
             Ok(meta) if meta.len() <= MAX_BLOB => {
-                fs::read(&path).map(|bytes| (decode(&bytes), opaque(name, &bytes)))
+                fs::read(&path).map(|bytes| content::read(std::iter::once(name), &bytes))
             }
             Ok(_) | Err(_) => {
                 unread.push(name.to_owned());
@@ -221,69 +159,6 @@ pub fn tracked_read(repo: &Path) -> io::Result<(Vec<TrackedFile>, Vec<String>)> 
         }
     }
     Ok((files, unread))
-}
-
-/// How the files start that hold their text compressed.
-const PACKED: [&[u8]; 18] = [
-    b"PK\x03\x04",
-    b"PK\x05\x06",
-    b"PK\x07\x08",
-    b"\x1f\x8b",
-    b"\x1f\x9d",
-    b"BZh",
-    b"\xfd7zXZ\0",
-    b"\x28\xb5\x2f\xfd",
-    b"\x04\x22\x4d\x18",
-    b"7z\xbc\xaf\x27\x1c",
-    b"Rar!",
-    b"LZIP",
-    b"MSCF",
-    b"xar!",
-    b"!<arch>\n",
-    b"%PDF-",
-    b"PACK\0\0\0",
-    b"# v2 git bundle",
-];
-
-/// Why the bytes at this path do not show all they hold: a compressed file by its start or its name, or a Git LFS
-/// pointer, whose file is stored elsewhere and goes public too.
-fn opaque(path: &str, bytes: &[u8]) -> Option<&'static str> {
-    if bytes.starts_with(b"version https://git-lfs.github.com/spec/") {
-        Some("LFS pointer")
-    } else if is_packed(path) || PACKED.iter().any(|start| bytes.starts_with(start)) {
-        Some("compressed")
-    } else {
-        None
-    }
-}
-
-/// Whether the file at this path holds its text compressed, by its name.
-fn is_packed(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| {
-            matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "zip"
-                    | "gz"
-                    | "tgz"
-                    | "bz2"
-                    | "xz"
-                    | "zst"
-                    | "7z"
-                    | "rar"
-                    | "jar"
-                    | "whl"
-                    | "crate"
-                    | "pdf"
-                    | "docx"
-                    | "xlsx"
-                    | "pptx"
-                    | "odt"
-                    | "ods"
-            )
-        })
 }
 
 /// The files of `files` that were not read in full, by the blob id the index has for them.
@@ -591,10 +466,10 @@ fn read_blobs(repo: &Path, blobs: &Blobs, scan: &mut Scan<'_>) -> io::Result<()>
         } else {
             let mut bytes = Vec::new();
             content.read_to_end(&mut bytes)?;
-            if let Some(why) = places.keys().find_map(|path| opaque(path, &bytes)) {
+            let (text, why) = content::read(places.keys().map(String::as_str), &bytes);
+            if let Some(why) = why {
                 gap(scan, why);
             }
-            let text = decode(&bytes);
             if let Some(sink) = &mut scan.sink {
                 sink(id, places, &text)?;
             }
@@ -731,7 +606,7 @@ pub fn published(
 pub(crate) fn opaque_gap(opaque: &Opaque, accepted: &Accepted) -> Option<String> {
     let left: Vec<String> = opaque
         .iter()
-        .filter(|(id, _)| !accepted.holds(id, NOT_READ))
+        .filter(|(id, _)| !accepted.is_read(id))
         .map(|(id, (place, why))| format!("{place} ({why}, object {id})"))
         .collect();
     (!left.is_empty()).then(|| {

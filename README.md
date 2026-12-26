@@ -173,9 +173,10 @@ content hits that `exceptions` allows (`staged` always does); `tree --files-stdi
 
 Making a repo public publishes its history, so `private-paths`, `emails` and `client-names` read every version of
 every file that any branch, tag or `origin` ref ever held (removed ones too), commit and tag messages, ref names,
-file names and identities. UTF-8, UTF-16 and UTF-32 are read as text; of another binary file, the printable runs.
-Compressed content (a zip, a PDF, also under another name) and Git LFS objects are not unpacked: a clean check is then
-`unknown`, until each file version is accepted. Refs of other remotes and the stash are left out. A finding
+file names and identities. A file is read in full when it is UTF-8, UTF-16 or UTF-32 text from end to end, or a PNG or
+icon with only known, uncompressed parts (the pixels are not looked at). Of any other file (an archive, a PDF, a JPEG, a
+font, a program, text in an older encoding, a Git LFS object) only the readable text is searched: a clean check is then
+`unknown`, until each file version is accepted. Extra headers of a commit are not read. Refs of other remotes and the stash are left out. A finding
 names the commit and the file. A check is `unknown` when a part could not be read: a shallow clone, a file over
 10 MB, an unreadable file, or `origin` not mirrored (`--offline`).
 
@@ -197,13 +198,22 @@ it outside the checked repo; a list inside it is refused, and so is one with an 
 ```toml
 [[accepted]]
 object = "1d3627ea171444ffb6325c55e4e3e05a6dd1b3ae"
+place = "line 3"
 finding = "aws-access-token"
+fingerprint = "0123456789abcdef"
 reason = "an invented key in a test"
+
+[[accepted]]
+object = "9f2c1f0e7d3b5a68c4e1d2f3a4b5c6d7e8f90a1b"
+finding = "not-read"
+reason = "a photo, looked at by hand"
 ```
 
-`object` is the full git object id that `history-secrets` prints: a file version, or the commit or tag of a message or
-name. A changed file has a new id, so it is a new finding. `finding` is gitleaks' rule, or `not-read` for a file version
-that was not unpacked or not read; `not-read` counts for all four checks that read the history.
+An entry covers one finding. `history-secrets` lists every finding with its `object` (the full git object id of a file
+version, or of the commit or tag of a message or name), `place`, rule (`finding`) and `fingerprint`, the start of the
+value's SHA-256; the value is never shown. A changed file, another place or another value is a new finding. `not-read` is
+for a file version that was not read in full, has no `place` or `fingerprint`, and counts for all four checks that read
+the history.
 
 ## Development
 

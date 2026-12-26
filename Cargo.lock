@@ -216,6 +216,7 @@ dependencies = [
  "regex",
  "saphyr-parser",
  "serde_json",
+ "sha2",
  "tempfile",
  "toml",
 ]

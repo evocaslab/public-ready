@@ -54,8 +54,9 @@ pub enum Command {
         /// origin's refs fails `client-names`. Same format as `--private-names`. Keep the file out of git.
         #[arg(long, value_name = "FILE")]
         client_names: Option<PathBuf>,
-        /// A TOML file of accepted findings, one `[[accepted]]` table each: `object` (the full git object id the
-        /// finding names), `finding` (its rule, or `not-read`) and `reason`. A file inside REPO is refused.
+        /// A TOML file of accepted findings, one `[[accepted]]` table each: `object`, `place`, `finding` (the rule) and
+        /// `fingerprint` as `history-secrets` prints them, and `reason`; for a file not read in full `object`,
+        /// `finding = "not-read"` and `reason`. A file inside REPO is refused.
         #[arg(long, value_name = "FILE")]
         accepted: Option<PathBuf>,
         /// Do not read GitHub or the docs site: `github-description`, `github-settings` and `docs-site` print

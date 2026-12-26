@@ -170,7 +170,7 @@ fn random_bytes_of_a_picture_are_no_address_but_its_text_is_read() {
     assert_state(
         &check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME),
         "emails",
-        "ok",
+        "unknown",
     );
 
     fs::write(
