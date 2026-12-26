@@ -14,6 +14,7 @@ pub mod agent;
 pub mod checks;
 pub mod checks_community;
 pub mod checks_files;
+pub mod checks_game;
 pub mod checks_history;
 pub mod checks_licensing;
 pub mod checks_remote;
@@ -183,7 +184,34 @@ pub fn run_checks(repo: &Path, options: &Options) -> Vec<Row> {
         .collect()
 }
 
+/// The answer of a check that has its own rule for the registry kind `game`; `None` for every other check and kind.
+fn run_game(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcome>> {
+    if !matches!(
+        id,
+        "brand-kit" | "workflows" | "agent-integration" | "docs-site"
+    ) || (id == "docs-site" && options.offline)
+    {
+        return None;
+    }
+    match checks_game::is_game(repo, options.registry.as_deref()) {
+        Ok(true) => {}
+        Ok(false) => return None,
+        Err(error) => return Some(Err(error)),
+    }
+    let live = checks_remote::LiveRemote;
+    Some(match id {
+        "brand-kit" => checks_game::brand_kit(repo),
+        "workflows" => checks_game::game_workflows(repo),
+        "agent-integration" => checks_game::game_agent_integration(repo),
+        _ => checks_game::game_site(repo, options.remote.as_deref().unwrap_or(&live)),
+    })
+}
+
 fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
+    if let Some(result) = run_game(id, repo, options) {
+        return result
+            .unwrap_or_else(|error| Outcome::unknown(format!("could not check: {error}")));
+    }
     let result = match id {
         "history-secrets" => checks_files::history_secrets(repo),
         "names" => checks_files::names(repo),

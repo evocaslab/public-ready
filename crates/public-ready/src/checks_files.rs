@@ -21,7 +21,9 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::Outcome;
-use crate::git::{TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_text};
+use crate::git::{
+    TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_names, tracked_text,
+};
 use crate::scan::{as_stdin, is_shallow, tracked_read};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
@@ -70,15 +72,6 @@ fn run_tool(program: &Path, args: &[&str], repo: &Path) -> io::Result<Output> {
         }
     }
     command.output()
-}
-
-/// Every tracked path, in `git ls-files` order.
-fn tracked_names(repo: &Path) -> io::Result<Vec<String>> {
-    Ok(git(repo, &["ls-files", "-z"])?
-        .split('\0')
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect())
 }
 
 /// A file's text with invalid UTF-8 replaced, like Python's `errors="replace"`.

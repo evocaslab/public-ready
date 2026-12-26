@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- `kind: game` in the registry: `brand-kit`, `workflows`, `agent-integration` and `docs-site` have a rule of their own
+  for small browser games (README, Checks). Other kinds and repos without a registry entry are judged as before.
 - `private-paths` no longer reports the checked repo's own name (`owner/repo` or bare).
 - `names`: a repo with no Cargo or npm package to publish is `ok` (n.a.), no longer `unknown`; it stays `unknown`
   when a manifest there cannot be read.

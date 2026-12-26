@@ -446,14 +446,11 @@ fn describes_package(name: &str, text: &str) -> io::Result<bool> {
     Ok(header.is_match(text))
 }
 
-/// Require a shared registry entry with a description and a license in each root manifest.
+/// The `shared` registry entry of the clone.
 ///
 /// The entry matches the origin's `owner/repo` or the clone's path (`<owner>/<repo>`): after a GitHub rename the
 /// registry url still redirects, but a sync may rewrite origin to the new name.
-pub fn registry_plan(repo: &Path, registry: Option<&Path>) -> io::Result<Outcome> {
-    let Some(registry) = registry else {
-        return Ok(Outcome::unknown("no --registry folder"));
-    };
+pub fn registry_entry(repo: &Path, registry: &Path) -> io::Result<Option<Entry>> {
     let mut names: Vec<String> = Vec::new();
     if let Some(slug) = slug_of(repo)? {
         names.push(slug.to_lowercase());
@@ -468,11 +465,18 @@ pub fn registry_plan(repo: &Path, registry: Option<&Path>) -> io::Result<Outcome
     if let (Some(owner), Some(name)) = (owner, name) {
         names.push(format!("{owner}/{name}").to_lowercase());
     }
-    let entries = registry_entries(&registry.join("shared"))?;
-    let entry = entries
-        .iter()
+    Ok(registry_entries(&registry.join("shared"))?
+        .into_iter()
         .find(|(slug, _)| names.contains(slug))
-        .map(|(_, entry)| entry);
+        .map(|(_, entry)| entry))
+}
+
+/// Require a [`registry_entry`] with a description, and a license in each root manifest.
+pub fn registry_plan(repo: &Path, registry: Option<&Path>) -> io::Result<Outcome> {
+    let Some(registry) = registry else {
+        return Ok(Outcome::unknown("no --registry folder"));
+    };
+    let entry = registry_entry(repo, registry)?;
     let mut problems: Vec<String> = Vec::new();
     match entry {
         None => problems.push("no entry in registry/shared".to_owned()),
