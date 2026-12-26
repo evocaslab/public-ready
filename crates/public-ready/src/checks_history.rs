@@ -109,7 +109,8 @@ pub fn client_names(repo: &Path, options: &Options) -> io::Result<Outcome> {
         &[],
         Some(history),
         gaps,
-        std::collections::BTreeSet::new(),
+        scan::Opaque::new(),
+        &options.accepted,
         || "history, tags and every ref of origin clean".to_owned(),
     ))
 }

@@ -10,6 +10,7 @@
 //! (Python's `splitlines` also splits at form feeds and Unicode separators), so a finding's line number can differ in
 //! files that contain those.
 
+pub mod accepted;
 pub mod agent;
 pub mod checks;
 pub mod checks_community;
@@ -150,6 +151,8 @@ pub struct Options {
     pub remote: Option<Arc<dyn checks_remote::Remote>>,
     /// Run only the cheap checks in [`QUICK_IDS`] (no history scan, no network).
     pub quick: bool,
+    /// Findings a person accepted, from the `--accepted` file outside the checked repo.
+    pub accepted: accepted::Accepted,
     /// The mirror of `origin` the history checks share; `None` makes each check clone its own.
     pub mirrored: Option<Arc<scan::Mirrored>>,
 }

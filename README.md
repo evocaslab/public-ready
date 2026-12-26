@@ -8,7 +8,7 @@
 Checks whether a git repo is ready to go public: one line per check, no LLM, nothing written. Making a repo public
 publishes its whole history, so the checks read the history too.
 
-Status: experimental. No release is tagged yet (0.1.0 is not released), so checks and output may still change;
+Status: experimental. No release is tagged yet (0.2.0 is not released), so checks and output may still change;
 [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 Documentation: <https://docs.evocaslab.com/public-ready/>.
@@ -102,7 +102,7 @@ Report a vulnerability privately, never in a public issue: see the
 | `license-readme` | ported | a LICENSE and a README that names the project |
 | `licensing` | new | a tool repo (a root Cargo, npm or Python manifest, no `LICENSE-CONTENT.md`) has `LICENSE-MIT`, `LICENSE-APACHE`, `TRADEMARKS.md`, `REUSE.toml` that passes `reuse lint`, a DCO line in `CONTRIBUTING.md`, the repo owner as copyright holder and no `brand/` in a published package; `unknown` without `reuse` |
 | `self-hosted` | ported | every job's `runs-on` is a GitHub-hosted label (also through the job's matrix list); another label fails; a runner group, another expression or invalid YAML is `unknown` |
-| `history-secrets` | ported | `gitleaks` over the history's patches, commit messages and tag messages, also on every ref of a mirror clone of `origin` (pull refs), with gitleaks' default rules and the rules the repo adds; a finding that the repo's own `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown` and listed as silenced by the repo; `unknown` without gitleaks, on a shallow clone, with `--offline`, when `origin` cannot be cloned (or when gitleaks exits with another code) |
+| `history-secrets` | ported | `gitleaks` over the text of every file version, commit and tag message, identity, file name and ref name, also on every ref of a mirror clone of `origin` (pull refs), with gitleaks' default rules and the rules the repo adds; checksums in lock files are left out; a finding that the repo's own `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown` and listed as silenced by the repo; `unknown` also without gitleaks, on a shallow clone, with `--offline`, when `origin` cannot be cloned, for a file not read, for a `.gitleaks.toml` that does not load and when gitleaks or git stops early |
 | `names` | ported | prefixed library names (not for `publish = false` crates), explicit `[lib]` / `[[bin]]` names, npm `bin` as a mapping; `ok` (n.a.) with no Cargo or npm package to publish; `unknown` when there is none and a manifest cannot be read |
 | `package-names` | ported | a published manifest name is `evocaslab-*` (Cargo, PyPI) or `@evocaslab/*` (npm); private manifests and test folders skipped; names listed with a reason in the repo's `allowed-names.toml` (`[[allowed]]`, `name`, `reason`) pass; `unknown` with no manifest |
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
@@ -174,7 +174,8 @@ content hits that `exceptions` allows (`staged` always does); `tree --files-stdi
 Making a repo public publishes its history, so `private-paths`, `emails` and `client-names` read every version of
 every file that any branch, tag or `origin` ref ever held (removed ones too), commit and tag messages, ref names,
 file names and identities. UTF-8, UTF-16 and UTF-32 are read as text; of another binary file, the printable runs.
-Compressed content (a zip, a PDF stream) is not unpacked. Refs of other remotes and the stash are left out. A finding
+Compressed content (a zip, a PDF, also under another name) and Git LFS objects are not unpacked: a clean check is then
+`unknown`, until each file version is accepted. Refs of other remotes and the stash are left out. A finding
 names the commit and the file. A check is `unknown` when a part could not be read: a shallow clone, a file over
 10 MB, an unreadable file, or `origin` not mirrored (`--offline`).
 
@@ -187,6 +188,22 @@ machine: this repo never holds a real list. Without the flag, or with an empty l
 `unknown`: nothing was looked for.
 
 `--client-names FILE` has the same format, one client name per line (a repo name or a display name; `-`, `_`, a space and nothing between words are the same). `client-names` reports the commit and file, never the name.
+
+## Accepted findings
+
+`--accepted FILE` is a TOML list of findings that a person has read and accepts, such as an invented key in a test. Keep
+it outside the checked repo; a list inside it is refused, and so is one with an incomplete entry.
+
+```toml
+[[accepted]]
+object = "1d3627ea171444ffb6325c55e4e3e05a6dd1b3ae"
+finding = "aws-access-token"
+reason = "an invented key in a test"
+```
+
+`object` is the full git object id that `history-secrets` prints: a file version, or the commit or tag of a message or
+name. A changed file has a new id, so it is a new finding. `finding` is gitleaks' rule, or `not-read` for a file version
+that was not unpacked or not read; `not-read` counts for all four checks that read the history.
 
 ## Development
 

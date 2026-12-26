@@ -12,6 +12,7 @@ pub const AGENT_HELP: &str = "public-ready: is a repo ready to go public? Read-o
 
 Commands
   public-ready check REPO [--offline] [--quick] [--registry DIR]    one line per check, then the verdict
+  public-ready check REPO --accepted FILE                           leave out findings a person accepted
   public-ready check REPO --json                                    the same result as one JSON document
   public-ready check REPO --format ommascore                        one OmmaScore check-result/1 record per check
   public-ready private-names tree REPO --deny-list FILE             listed names in tracked files, as rule#N

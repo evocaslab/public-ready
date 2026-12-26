@@ -622,7 +622,7 @@ fn history_secrets_follows_the_tool_exit_code() {
         state_of(history_secrets_with(&repo, &options, &clean)).state,
         State::Ok
     );
-    let found = fake_tool(tools.path(), "", 1);
+    let found = fake_tool(tools.path(), "", 42);
     assert_eq!(
         state_of(history_secrets_with(&repo, &options, &found)).state,
         State::Fail

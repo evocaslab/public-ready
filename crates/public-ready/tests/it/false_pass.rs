@@ -331,11 +331,11 @@ fn neighbouring_fields_of_a_binary_file_are_not_joined() {
 }
 
 #[test]
-fn an_ok_names_the_compressed_files_it_did_not_unpack() {
+fn compressed_files_that_were_not_unpacked_are_unknown() {
     let tmp = tempdir().expect("tempdir");
     let repo = local_repo(tmp.path(), &GOOD, "demo-app");
     let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
-    assert!(!line(&text, "emails").contains("compressed"), "{text}");
+    assert_state(&text, "emails", "ok");
 
     fs::write(repo.join("data.zip"), "PK").expect("write");
     commit(&repo, "add");
@@ -345,16 +345,12 @@ fn an_ok_names_the_compressed_files_it_did_not_unpack() {
     commit(&repo, "add");
     let text = check(tmp.path(), &repo, FIXTURE_PRIVATE_NAME);
     for id in ["private-paths", "emails", "client-names"] {
-        let found = line(&text, id);
-        if found.starts_with("ok") {
-            assert!(
-                found.contains("2 compressed file(s) not unpacked"),
-                "{text}"
-            );
-        }
+        assert_state(&text, id, "unknown");
+        assert!(
+            line(&text, id).contains("2 file version(s) not read or not unpacked"),
+            "{text}"
+        );
     }
-    assert_state(&text, "private-paths", "ok");
-    assert_state(&text, "emails", "ok");
 }
 
 #[test]

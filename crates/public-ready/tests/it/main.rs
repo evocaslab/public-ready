@@ -21,6 +21,8 @@ mod common;
 #[cfg(test)]
 mod false_pass;
 #[cfg(test)]
+mod hidden_places;
+#[cfg(test)]
 mod history_identity;
 #[cfg(test)]
 mod history_secrets;

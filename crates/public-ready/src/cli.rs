@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use crate::accepted::Accepted;
 use crate::checks_remote::{LiveRemote, registry_entries};
 use crate::git::base_name;
 use crate::private_names::{DenyList, TreeOptions};
@@ -53,6 +54,10 @@ pub enum Command {
         /// origin's refs fails `client-names`. Same format as `--private-names`. Keep the file out of git.
         #[arg(long, value_name = "FILE")]
         client_names: Option<PathBuf>,
+        /// A TOML file of accepted findings, one `[[accepted]]` table each: `object` (the full git object id the
+        /// finding names), `finding` (its rule, or `not-read`) and `reason`. A file inside REPO is refused.
+        #[arg(long, value_name = "FILE")]
+        accepted: Option<PathBuf>,
         /// Do not read GitHub or the docs site: `github-description`, `github-settings` and `docs-site` print
         /// `unknown`.
         #[arg(long)]
@@ -241,6 +246,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
             repo,
             private_names,
             client_names,
+            accepted,
             offline,
             quick,
             format,
@@ -250,8 +256,11 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
             json,
         } => run_check(
             repo,
-            private_names.as_deref(),
-            client_names.as_deref(),
+            Lists {
+                private_names: private_names.as_deref(),
+                client_names: client_names.as_deref(),
+                accepted: accepted.as_deref(),
+            },
             if *json {
                 Output::Json
             } else {
@@ -266,6 +275,7 @@ pub fn run(cli: &Cli, out: &mut dyn Write, err: &mut dyn Write) -> io::Result<Ex
                 rules: rules.clone(),
                 remote: None,
                 quick: *quick,
+                accepted: Accepted::default(),
                 mirrored: None,
             },
             out,
@@ -410,11 +420,18 @@ enum Output {
     Format(Format),
 }
 
-/// `check`: one line or record per check, then the verdict; `options` has everything but the names from the two files.
+/// The files `check` reads besides the repo.
+#[derive(Clone, Copy)]
+struct Lists<'a> {
+    private_names: Option<&'a Path>,
+    client_names: Option<&'a Path>,
+    accepted: Option<&'a Path>,
+}
+
+/// `check`: one line or record per check, then the verdict; `options` has everything but what the `lists` files hold.
 fn run_check(
     repo: &Path,
-    private_names: Option<&Path>,
-    client_names: Option<&Path>,
+    lists: Lists<'_>,
     output: Output,
     options: &Options,
     out: &mut dyn Write,
@@ -433,7 +450,7 @@ fn run_check(
         writeln!(err, "unknown repo {}", repo.display())?;
         return Ok(refused);
     }
-    let names = match private_names {
+    let names = match lists.private_names {
         Some(path) => match read_private_names(path) {
             Ok(names) => names,
             Err(error) => {
@@ -445,11 +462,20 @@ fn run_check(
     };
     let mut options = options.clone();
     options.private_names = names;
-    if let Some(path) = client_names {
+    if let Some(path) = lists.client_names {
         match read_private_names(path) {
             Ok(found) => options.client_names = Some(found),
             Err(error) => {
                 writeln!(err, "cannot read {}: {error}", path.display())?;
+                return Ok(refused);
+            }
+        }
+    }
+    if let Some(path) = lists.accepted {
+        match Accepted::read(path, &folder) {
+            Ok(found) => options.accepted = found,
+            Err(error) => {
+                writeln!(err, "cannot use {}: {error}", path.display())?;
                 return Ok(refused);
             }
         }

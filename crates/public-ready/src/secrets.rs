@@ -1,27 +1,48 @@
-//! `history-secrets`: gitleaks over the history of the clone and of every ref of `origin`'s mirror.
+//! `history-secrets`: gitleaks over everything the clone and every ref of `origin`'s mirror would publish.
 //!
-//! Each history is read with gitleaks' default rules and none of the checked repo's settings. A finding that the
-//! repo's own `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown` ("silenced by the
-//! repo"), never a pass; rules the repo adds still count.
+//! gitleaks reads the text of every file version, message, identity and name that [`crate::scan`] collects, under
+//! names that say nothing, so no skip list of paths applies; its own reading of the patches adds the rules that look
+//! at a file's name. Both use its default rules and none of the checked repo's settings. A finding that the repo's
+//! own `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown` ("silenced by the repo"),
+//! never a pass; rules the repo adds still count. Only the `--accepted` list, kept outside the repo, drops a finding.
 //!
-//! gitleaks facts (8.30): it always reads `.gitleaksignore` of the folder it scans, whatever `--gitleaks-ignore-path`
-//! says, and git leaves files that a checked-out `.gitattributes` marks `-diff` out of the patches. So the target is
-//! the git directory, which holds neither.
+//! gitleaks facts (8.30): `gitleaks git` leaves out binary files, merge commits, lock files and names. It always reads
+//! `.gitleaksignore` of the folder it scans, whatever `--gitleaks-ignore-path` says, and git leaves files that a
+//! checked-out `.gitattributes` marks `-diff` out of the patches, so the target is the git directory. A config that
+//! does not load exits 1, so a finding gets an exit code of its own. Any
+//! warning of git ends `gitleaks git` early with exit 0 and an `ERR` line.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use regex::Regex;
 use serde_json::Value;
 
-use crate::checks::shown;
-use crate::scan::{Mirrored, as_stdin, is_shallow, mirror_of, read_git};
+use crate::checks::{is_lock_file, shown};
+use crate::git::{pattern, whole_history};
+use crate::scan::{
+    MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, read_git, texts,
+};
 use crate::{Options, Outcome};
 
 /// gitleaks' own rules and nothing else.
 const DEFAULT_RULES: &str = "[extend]\nuseDefault = true\n";
+
+/// The exit code asked of gitleaks for a finding.
+const FOUND: i32 = 42;
+
+/// The gap of a repo config gitleaks refuses.
+const BAD_CONFIG: &str = "gitleaks does not run with the repo's .gitleaks.toml";
+
+/// How much text one file for gitleaks holds, and how much is on disk before it is scanned.
+const FILE_SIZE: usize = 1_000_000;
+const BATCH_SIZE: usize = 128_000_000;
+
+/// Between two texts, and first in a file, so none is taken for a binary by its first bytes.
+const PART: &str = "-\n";
 
 /// Whose settings a gitleaks run follows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,23 +52,56 @@ enum Settings {
 }
 
 /// What gitleaks reads.
-enum Source {
+enum Source<'a> {
     /// The patches of every ref of this git directory.
-    Patches(PathBuf),
-    /// This text: the commit and tag messages, which `gitleaks git` does not read.
-    Messages(String),
+    Patches(&'a Path),
+    /// The files of this folder.
+    Files(&'a Path),
+    /// This text.
+    Text(&'a str),
 }
 
 /// Why a run gave no answer; an I/O error ends the check as `unknown` too.
 enum Stop {
     Io(io::Error),
     Tool(Outcome),
+    /// gitleaks does not run with the checked repo's config.
+    RepoConfig,
 }
 
 impl From<io::Error> for Stop {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
     }
+}
+
+/// One finding as gitleaks reports it, without the value.
+struct Raw {
+    commit: String,
+    file: String,
+    line: usize,
+    rule: String,
+}
+
+/// One finding: what it is in, where, and by which rule.
+struct Finding {
+    /// The git object id; the commit and path when git does not know one.
+    object: String,
+    rule: String,
+    place: String,
+    /// The paths the object had; for a file name that path, empty for a message, an identity or a ref name.
+    paths: Vec<String>,
+}
+
+/// The findings of one history.
+#[derive(Default)]
+struct Found {
+    /// What counts.
+    loud: Vec<Finding>,
+    /// What only the repo's own settings hide.
+    silenced: Vec<Finding>,
+    /// The repo's own config does not load, so nothing counts as silenced.
+    bad_config: bool,
 }
 
 struct Gitleaks<'a> {
@@ -70,27 +124,41 @@ impl Gitleaks<'_> {
         Some(self.repo.join(".gitleaks.toml")).filter(|path| path.is_file())
     }
 
-    /// Whether gitleaks finds something in `source` under `settings`.
-    fn finds(&self, source: &Source, settings: Settings) -> Result<bool, Stop> {
+    /// What gitleaks finds in `source` under `settings`.
+    fn find(&self, source: &Source<'_>, settings: Settings) -> Result<Vec<Raw>, Stop> {
         let mut command = Command::new(self.program);
         command.current_dir(self.repo);
         for (key, _) in std::env::vars_os() {
-            if key.to_string_lossy().starts_with("GIT_") {
-                command.env_remove(key);
+            let key = key.to_string_lossy();
+            if key.starts_with("GIT_") || key.starts_with("GITLEAKS_") {
+                command.env_remove(&*key);
             }
         }
-        command.env("GIT_NO_REPLACE_OBJECTS", "1");
+        whole_history(&mut command);
         match source {
             Source::Patches(folder) => {
                 // Attributes from an empty tree: some git versions read those of HEAD in a bare repo.
                 let none = read_git(folder, &["hash-object", "-t", "tree", "--stdin"], Some(""))?;
                 command.env("GIT_ATTR_SOURCE", none.trim()).arg("git");
             }
-            Source::Messages(text) => {
+            Source::Files(_) => {
+                command.arg("dir");
+            }
+            Source::Text(text) => {
                 command.stdin(as_stdin(text)?).arg("stdin");
             }
         }
-        command.args(["--redact", "--no-banner", "--exit-code", "1"]);
+        if let Err(error) = fs::remove_file(self.report())
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            return Err(error.into());
+        }
+        command
+            .args(["--redact", "--no-banner", "--no-color"])
+            .args(["--report-format", "json"])
+            .arg(format!("--exit-code={FOUND}"))
+            .arg("--report-path")
+            .arg(self.report());
         match settings {
             Settings::Default => {
                 command
@@ -98,9 +166,7 @@ impl Gitleaks<'_> {
                     .arg(self.rules())
                     .arg("--gitleaks-ignore-path")
                     .arg(self.folder.path())
-                    .args(["--ignore-gitleaks-allow", "--report-format", "json"])
-                    .arg("--report-path")
-                    .arg(self.report());
+                    .arg("--ignore-gitleaks-allow");
             }
             Settings::Repo => {
                 command
@@ -110,7 +176,7 @@ impl Gitleaks<'_> {
                     .arg(self.repo);
             }
         }
-        if let Source::Patches(folder) = source {
+        if let Source::Patches(folder) | Source::Files(folder) = source {
             command.arg(folder);
         }
         let done = match command.output() {
@@ -119,9 +185,16 @@ impl Gitleaks<'_> {
             }
             done => done?,
         };
+        let silent = !String::from_utf8_lossy(&done.stderr).contains(" ERR ");
         match done.status.code() {
-            Some(0) => Ok(false),
-            Some(1) => Ok(true),
+            Some(0) if silent => Ok(Vec::new()),
+            Some(0) => Err(Stop::Tool(Outcome::unknown(
+                "gitleaks stopped before the end: git printed a warning",
+            ))),
+            Some(FOUND) => Ok(self.reported()),
+            Some(1) if settings == Settings::Repo && self.own_rules().is_some() => {
+                Err(Stop::RepoConfig)
+            }
             code => Err(Stop::Tool(Outcome::unknown(code.map_or_else(
                 || "gitleaks was stopped by a signal".to_owned(),
                 |code| format!("gitleaks exited {code}"),
@@ -129,60 +202,358 @@ impl Gitleaks<'_> {
         }
     }
 
-    /// Where the last default-rules run found something: commit, place and rule, never the value.
-    fn places(&self) -> Vec<String> {
+    /// The findings of the last run; never empty, since it said there are some.
+    fn reported(&self) -> Vec<Raw> {
         let findings = fs::read_to_string(self.report())
             .ok()
             .and_then(|text| serde_json::from_str::<Vec<Value>>(&text).ok())
             .unwrap_or_default();
-        findings
+        let mut found: Vec<Raw> = findings
             .iter()
             .map(|finding| {
-                let text = |key: &str| finding.get(key).and_then(Value::as_str).unwrap_or_default();
+                let text = |key: &str| {
+                    let text = finding.get(key).and_then(Value::as_str);
+                    text.unwrap_or_default().to_owned()
+                };
                 let line = finding.get("StartLine").and_then(Value::as_u64);
-                let line = line.unwrap_or_default();
-                let commit: String = text("Commit").chars().take(8).collect();
-                match text("File") {
-                    "" => format!("a commit or tag message ({})", text("RuleID")),
-                    file => format!("{commit} {file}:{line} ({})", text("RuleID")),
+                Raw {
+                    commit: text("Commit"),
+                    file: text("File"),
+                    line: line
+                        .and_then(|line| line.try_into().ok())
+                        .unwrap_or_default(),
+                    rule: text("RuleID"),
                 }
             })
-            .collect()
+            .collect();
+        if found.is_empty() {
+            found.push(Raw {
+                commit: String::new(),
+                file: "a place gitleaks did not report".to_owned(),
+                line: 0,
+                rule: "no rule".to_owned(),
+            });
+        }
+        found
     }
 
-    /// Whether `source` holds a finding that counts; one that only the repo's settings hide goes to `silenced`.
-    fn leaks(&self, source: &Source, silenced: &mut BTreeSet<String>) -> Result<bool, Stop> {
-        let found = self.finds(source, Settings::Default)?;
-        if !found && self.own_rules().is_none() {
-            return Ok(false);
-        }
-        if self.finds(source, Settings::Repo)? {
-            return Ok(true);
-        }
-        if found {
-            let places = self.places();
-            if places.is_empty() {
-                silenced.insert("a place gitleaks did not report".to_owned());
+    /// The findings in the patches of `folder`.
+    fn patches(&self, folder: &Path, settings: Settings) -> Result<Vec<Finding>, Stop> {
+        Ok(self
+            .find(&Source::Patches(folder), settings)?
+            .into_iter()
+            .map(|raw| {
+                let at = format!("{}:{}", raw.commit, raw.file);
+                let short: String = raw.commit.chars().take(8).collect();
+                Finding {
+                    object: full_id(folder, &at).unwrap_or(at),
+                    rule: raw.rule,
+                    place: format!("{short} {}:{}", raw.file, raw.line),
+                    paths: vec![raw.file],
+                }
+            })
+            .collect())
+    }
+
+    /// Every text of the git directory `folder`: the findings in files, those outside files, and the text of the latter.
+    fn texts(
+        &self,
+        folder: &Path,
+        seen: &mut BTreeSet<String>,
+        opaque: &mut Opaque,
+    ) -> Result<(Vec<Finding>, Vec<Finding>, String), Stop> {
+        let mut batch = Batch::new(self)?;
+        let read = texts(folder, &mut |id, places, text| {
+            if seen.insert(id.to_owned()) {
+                batch.file(id, places, text)
+            } else {
+                Ok(())
             }
-            silenced.extend(places);
+        });
+        if let Some(stop) = batch.stopped.take() {
+            return Err(stop);
         }
-        Ok(false)
+        let (lines, unread) = read?;
+        opaque.extend(unread);
+        let in_files = batch.finish()?;
+
+        let mut batch = Batch::new(self)?;
+        let mut outside = String::new();
+        // The lines of one message are one text: a key can span them.
+        let whole = |line: &MetaLine| line.what.ends_with("message");
+        for part in lines.chunk_by(|a, b| whole(a) && a.at == b.at && a.what == b.what) {
+            let Some(first) = part.first() else { continue };
+            let text: String = part
+                .iter()
+                .flat_map(|line| [line.text.as_str(), "\n"])
+                .collect();
+            outside.push_str(PART);
+            outside.push_str(&text);
+            let paths = if first.what == "file name" {
+                vec![first.text.clone()]
+            } else {
+                Vec::new()
+            };
+            batch.add(
+                &first.at,
+                format!("{} {}", first.at, first.what),
+                paths,
+                &text,
+            )?;
+        }
+        let mut elsewhere = batch.finish()?;
+        for finding in &mut elsewhere {
+            if let Some(id) = full_id(folder, &finding.object) {
+                finding.object = id;
+            }
+        }
+        Ok((in_files, elsewhere, outside))
+    }
+
+    /// Everything found in the git directory `folder`; `seen` are the file versions already read.
+    fn history(
+        &self,
+        folder: &Path,
+        seen: &mut BTreeSet<String>,
+        opaque: &mut Opaque,
+    ) -> Result<Found, Stop> {
+        let (mut in_files, elsewhere, outside) = self.texts(folder, seen, opaque)?;
+        let default = self.patches(folder, Settings::Default)?;
+        let mut found = Found::default();
+        // The same two readings with the repo's settings: what is gone there is what they hide.
+        let mut own = None;
+        if self.own_rules().is_some() || !default.is_empty() || !elsewhere.is_empty() {
+            let patches = self.patches(folder, Settings::Repo);
+            match patches
+                .and_then(|found| Ok((found, self.find(&Source::Text(&outside), Settings::Repo)?)))
+            {
+                Ok(both) => own = Some(both),
+                Err(Stop::RepoConfig) => found.bad_config = true,
+                Err(stop) => return Err(stop),
+            }
+        }
+        let by_default = by_path(&default);
+        in_files.extend(default);
+        let secret_names: BTreeSet<String> = elsewhere
+            .iter()
+            .flat_map(|finding| finding.paths.clone())
+            .collect();
+        if let Some((patches, said)) = own {
+            let by_repo = by_path(&patches);
+            let hidden: BTreeSet<_> = by_default.difference(&by_repo).cloned().collect();
+            for finding in in_files {
+                let gone = finding
+                    .paths
+                    .iter()
+                    .any(|path| hidden.contains(&(path.clone(), finding.rule.clone())));
+                found.add(finding, gone);
+            }
+            for finding in elsewhere {
+                let gone = !said.iter().any(|raw| raw.rule == finding.rule);
+                found.add(finding, gone);
+            }
+            // Rules the repo adds.
+            let known: BTreeSet<String> = found.loud.iter().map(|one| one.rule.clone()).collect();
+            for raw in said {
+                if !known.contains(&raw.rule) {
+                    let place = "a message, identity or name".to_owned();
+                    found.loud.push(Finding {
+                        object: String::new(),
+                        rule: raw.rule,
+                        place,
+                        paths: Vec::new(),
+                    });
+                }
+            }
+            found.loud.extend(patches);
+        } else {
+            found.loud.extend(in_files);
+            found.loud.extend(elsewhere);
+        }
+        for finding in found.loud.iter_mut().chain(&mut found.silenced) {
+            if finding.paths.iter().any(|path| secret_names.contains(path)) {
+                "a file whose name holds a finding".clone_into(&mut finding.place);
+            }
+        }
+        Ok(found)
     }
 }
 
-/// Every commit and tag message of `repo`.
-fn messages(repo: &Path) -> io::Result<String> {
-    let mut text = read_git(repo, &["log", "--all", "--format=%B"], None)?;
-    text.push_str(&read_git(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%(refname)%0a%(contents)",
-            "refs/tags",
-        ],
-        None,
-    )?);
-    Ok(text)
+impl Found {
+    fn add(&mut self, finding: Finding, silenced: bool) {
+        if silenced {
+            self.silenced.push(finding);
+        } else {
+            self.loud.push(finding);
+        }
+    }
+}
+
+/// Every path and rule of `found`.
+fn by_path(found: &[Finding]) -> BTreeSet<(String, String)> {
+    found
+        .iter()
+        .flat_map(|finding| {
+            let rule = &finding.rule;
+            finding
+                .paths
+                .iter()
+                .map(move |path| (path.clone(), rule.clone()))
+        })
+        .collect()
+}
+
+/// The full id of the object that `name` names.
+fn full_id(folder: &Path, name: &str) -> Option<String> {
+    let args = ["rev-parse", "-q", "--verify", "--end-of-options", name];
+    let id = read_git(folder, &args, None).ok()?;
+    Some(id.trim().to_owned()).filter(|id| !id.is_empty())
+}
+
+/// Which object the lines of a file for gitleaks come from.
+struct Entry {
+    /// The line before the text in that file, from 1.
+    before: usize,
+    object: String,
+    place: String,
+    paths: Vec<String>,
+}
+
+/// Texts written to files that gitleaks scans together.
+struct Batch<'a> {
+    gitleaks: &'a Gitleaks<'a>,
+    folder: tempfile::TempDir,
+    /// The checksums of a lock file, which look like keys.
+    checksum: Regex,
+    text: String,
+    lines: usize,
+    entries: Vec<Entry>,
+    /// The entries of each file written.
+    files: Vec<Vec<Entry>>,
+    size: usize,
+    found: Vec<Finding>,
+    /// Why gitleaks gave no answer, kept where only an I/O error can be returned.
+    stopped: Option<Stop>,
+}
+
+impl<'a> Batch<'a> {
+    fn new(gitleaks: &'a Gitleaks<'a>) -> io::Result<Self> {
+        Ok(Self {
+            gitleaks,
+            folder: tempfile::tempdir()?,
+            checksum: pattern(
+                r#"(?:\bsha(?:1|256|384|512)-|\bh1:)[A-Za-z0-9+/]{27,86}={0,2}|(?:"|\bsha256:)[0-9a-f]{64}\b"#,
+            )?,
+            text: String::new(),
+            lines: 0,
+            entries: Vec::new(),
+            files: Vec::new(),
+            size: 0,
+            found: Vec::new(),
+            stopped: None,
+        })
+    }
+
+    /// One file version.
+    fn file(&mut self, id: &str, places: &BTreeMap<String, String>, text: &str) -> io::Result<()> {
+        let Some((path, commit)) = places.iter().next() else {
+            return Ok(());
+        };
+        let locked = |path: &String| is_lock_file(path) || path.ends_with("go.sum");
+        let paths = places.keys().cloned().collect();
+        let place = format!("{commit} {path}");
+        let done = if places.keys().all(locked) {
+            let text = self.checksum.replace_all(text, "checksum").into_owned();
+            self.add(id, place, paths, &text)
+        } else {
+            self.add(id, place, paths, text)
+        };
+        done.map_err(|stop| {
+            self.stopped = Some(stop);
+            io::Error::other("gitleaks gave no answer")
+        })
+    }
+
+    fn add(
+        &mut self,
+        object: &str,
+        place: String,
+        paths: Vec<String>,
+        text: &str,
+    ) -> Result<(), Stop> {
+        self.text.push_str(PART);
+        self.lines += 1;
+        self.entries.push(Entry {
+            before: self.lines,
+            object: object.to_owned(),
+            place,
+            paths,
+        });
+        self.text.push_str(text);
+        if !text.ends_with('\n') {
+            self.text.push('\n');
+        }
+        self.lines += text.lines().count();
+        if self.text.len() >= FILE_SIZE {
+            self.write()?;
+        }
+        if self.size >= BATCH_SIZE {
+            self.scan()?;
+        }
+        Ok(())
+    }
+
+    fn write(&mut self) -> io::Result<()> {
+        let name = self.files.len().to_string();
+        fs::write(self.folder.path().join(name), &self.text)?;
+        self.size += self.text.len();
+        self.text.clear();
+        self.lines = 0;
+        self.files.push(std::mem::take(&mut self.entries));
+        Ok(())
+    }
+
+    /// Scan the files written, then drop them.
+    fn scan(&mut self) -> Result<(), Stop> {
+        let source = Source::Files(self.folder.path());
+        for raw in self.gitleaks.find(&source, Settings::Default)? {
+            let entry = Path::new(&raw.file)
+                .file_name()
+                .and_then(|name| name.to_str()?.parse::<usize>().ok())
+                .and_then(|index| self.files.get(index))
+                .and_then(|entries| {
+                    let after = entries.partition_point(|entry| entry.before < raw.line);
+                    entries.get(after.checked_sub(1)?)
+                });
+            self.found.push(match entry {
+                Some(entry) => Finding {
+                    object: entry.object.clone(),
+                    rule: raw.rule,
+                    place: format!("{}:{}", entry.place, raw.line - entry.before),
+                    paths: entry.paths.clone(),
+                },
+                None => Finding {
+                    object: String::new(),
+                    rule: raw.rule,
+                    place: raw.file,
+                    paths: Vec::new(),
+                },
+            });
+        }
+        for index in 0..self.files.len() {
+            fs::remove_file(self.folder.path().join(index.to_string()))?;
+        }
+        self.files.clear();
+        self.size = 0;
+        Ok(())
+    }
+
+    /// Scan what is left; every finding of this batch.
+    fn finish(mut self) -> Result<Vec<Finding>, Stop> {
+        self.write()?;
+        self.scan()?;
+        Ok(self.found)
+    }
 }
 
 /// `history-secrets` with the `gitleaks` on the `PATH`.
@@ -194,8 +565,21 @@ pub fn history_secrets(repo: &Path, options: &Options) -> io::Result<Outcome> {
 pub fn history_secrets_with(repo: &Path, options: &Options, program: &Path) -> io::Result<Outcome> {
     match judge(repo, options, program) {
         Ok(outcome) | Err(Stop::Tool(outcome)) => Ok(outcome),
+        Err(Stop::RepoConfig) => Ok(Outcome::unknown(BAD_CONFIG)),
         Err(Stop::Io(error)) => Err(error),
     }
+}
+
+/// The findings a person has not accepted, one per object and rule, in words.
+fn listed(found: Vec<Finding>, options: &Options) -> Vec<String> {
+    let left: BTreeMap<(String, String), String> = found
+        .into_iter()
+        .filter(|finding| !options.accepted.holds(&finding.object, &finding.rule))
+        .map(|finding| ((finding.object, finding.rule), finding.place))
+        .collect();
+    left.into_iter()
+        .map(|((object, rule), place)| format!("{place} ({rule}, object {object})"))
+        .collect()
 }
 
 fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop> {
@@ -205,22 +589,21 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
         folder: tempfile::tempdir()?,
     };
     fs::write(gitleaks.rules(), DEFAULT_RULES)?;
-    let mut silenced = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut opaque = Opaque::new();
     let own = read_git(
         repo,
         &["rev-parse", "--path-format=absolute", "--git-common-dir"],
         None,
     )?;
     let own = PathBuf::from(own.trim_end_matches('\n'));
-    if gitleaks.leaks(&Source::Patches(own), &mut silenced)? {
-        return Ok(Outcome::fail(
-            "gitleaks found a secret in the history: run `gitleaks git --redact -v .git` in the clone",
-        ));
-    }
-    if gitleaks.leaks(&Source::Messages(messages(repo)?), &mut silenced)? {
-        return Ok(Outcome::fail(
-            "gitleaks found a secret in a commit or tag message",
-        ));
+    let mut found = gitleaks.history(&own, &mut seen, &mut opaque)?;
+    let loud = listed(std::mem::take(&mut found.loud), options);
+    if !loud.is_empty() {
+        return Ok(Outcome::fail(format!(
+            "gitleaks found a secret in the history: {}",
+            shown(&loud)
+        )));
     }
     let mut gaps = Vec::new();
     if is_shallow(repo)? {
@@ -232,31 +615,36 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
         Mirrored::Failed => gaps.push("origin could not be mirrored".to_owned()),
         Mirrored::At(folder) => {
             let mirror = folder.path().join("mirror.git");
-            let messages = Source::Messages(messages(&mirror)?);
-            if gitleaks.leaks(&Source::Patches(mirror), &mut silenced)?
-                || gitleaks.leaks(&messages, &mut silenced)?
-            {
-                return Ok(Outcome::fail(
-                    "gitleaks found a secret on origin only (a pull ref?): run `gitleaks git --redact -v` in a \
-                     mirror clone",
-                ));
+            let there = gitleaks.history(&mirror, &mut seen, &mut opaque)?;
+            let loud = listed(there.loud, options);
+            if !loud.is_empty() {
+                return Ok(Outcome::fail(format!(
+                    "gitleaks found a secret on origin only (a pull ref?): {}",
+                    shown(&loud)
+                )));
             }
+            found.silenced.extend(there.silenced);
+            found.bad_config |= there.bad_config;
         }
     }
+    if found.bad_config {
+        gaps.push(BAD_CONFIG.to_owned());
+    }
+    gaps.extend(opaque_gap(&opaque, &options.accepted));
     let mut notes = Vec::new();
+    let silenced = listed(found.silenced, options);
     if !silenced.is_empty() {
-        let places: Vec<String> = silenced.into_iter().collect();
         notes.push(format!(
             "{} finding(s) silenced by the repo's own gitleaks settings, read each: {}",
-            places.len(),
-            shown(&places)
+            silenced.len(),
+            shown(&silenced)
         ));
     }
     if !gaps.is_empty() {
         notes.push(format!("nothing else found, but {}", gaps.join("; ")));
     }
     Ok(if notes.is_empty() {
-        Outcome::ok("no finding in the history's patches, commit and tag messages, nor on origin")
+        Outcome::ok("no finding in any file version, message, identity or name, nor on origin")
     } else {
         Outcome::unknown(notes.join("; "))
     })
