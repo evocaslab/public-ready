@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- `dossier`: with dossier 0.7.0, checks with nothing to check (`n-a`) are no longer counted as ok in the detail; it
+  is `unknown` when no check ran or one has a status this version does not know.
 - `private-paths` no longer reports the checked repo's own name (`owner/repo` or bare).
 - `names`: a repo with no Cargo or npm package to publish is `ok` (n.a.), no longer `unknown`; it stays `unknown`
   when a manifest there cannot be read.

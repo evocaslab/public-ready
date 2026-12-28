@@ -683,10 +683,14 @@ fn dossier_reads_json() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     let tools = tempdir().expect("tempdir");
-    let cases: [(&[&str], State, &str); 3] = [
+    let cases: [(&[&str], State, &str); 6] = [
         (&["ok", "fail", "unknown"], State::Fail, "failed: c1"),
         (&["ok", "unknown"], State::Unknown, "could not tell: c1"),
         (&["ok", "ok"], State::Ok, "2 dossier check(s) ok"),
+        // dossier 0.7.0: nothing to check is `n-a`, which is not counted as ok.
+        (&["ok", "n-a"], State::Ok, "1 dossier check(s) ok, 1 n-a"),
+        (&["n-a"], State::Unknown, "no dossier check ran"),
+        (&["ok", "new"], State::Unknown, "could not tell: c1"),
     ];
     for (statuses, expected, detail) in cases {
         let rows: Vec<String> = statuses
