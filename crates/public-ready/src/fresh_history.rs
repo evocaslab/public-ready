@@ -1,9 +1,10 @@
 //! `public-ready fresh-history`: copy a repo's tracked files into a new repo with one commit, so a repo can go
 //! public without its history. Port of an earlier Python script.
 //!
-//! `plan` is a dry run; `apply` copies, commits and verifies byte for byte. The old repo is never touched or
+//! `plan` is a dry run; `apply` copies, commits and compares the two commits byte for byte.The old repo is never touched or
 //! deleted; the steps after the copy (check, create, archive) are printed for the maintainer to run.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -151,10 +152,10 @@ pub fn plan(repo: &str, root: &Path, out: &mut dyn Write, err: &mut dyn Write) -
     Ok(0)
 }
 
-/// The three git steps that make the new repo, as (name printed on failure, arguments).
-const STEPS: [(&str, &[&str]); 3] = [
-    ("init", &["init", "-q", "-b", "main"]),
-    ("add", &["add", "-A"]),
+/// The git steps after `init` that make the new repo, as (name printed on failure, arguments).
+const STEPS: [(&str, &[&str]); 2] = [
+    // `-f`: a tracked file can match an ignore rule, the repo's own or the machine's.
+    ("add", &["add", "-A", "-f"]),
     (
         "-c",
         &[
@@ -170,16 +171,27 @@ const STEPS: [(&str, &[&str]); 3] = [
     ),
 ];
 
-/// Files of `names` that are missing or differ in `target` compared with `source`.
-fn mismatches(source: &Path, target: &Path, names: &[String]) -> Vec<String> {
-    names
-        .iter()
-        .filter(|name| {
-            let copy = target.join(name);
-            !copy.is_file() || fs::read(source.join(name)).ok() != fs::read(&copy).ok()
+/// The object id of every path of `HEAD`.
+fn committed(repo: &Path) -> io::Result<BTreeMap<String, String>> {
+    Ok(git(repo, &["ls-tree", "-r", "-z", "HEAD"])?
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\t'))
+        .map(|(meta, name)| {
+            let id = meta.rsplit(' ').next().unwrap_or_default();
+            (name.to_owned(), id.to_owned())
         })
+        .collect())
+}
+
+/// Files of `names` whose content in the commit of `target` is missing or not the one in the commit of `source`.
+fn mismatches(source: &Path, target: &Path, names: &[String]) -> io::Result<Vec<String>> {
+    let wanted = committed(source)?;
+    let copied = committed(target)?;
+    Ok(names
+        .iter()
+        .filter(|&name| !copied.contains_key(name) || copied.get(name) != wanted.get(name))
         .cloned()
-        .collect()
+        .collect())
 }
 
 /// `fresh-history apply`: copy the tracked files into a new local repo (one commit), verify, print the next
@@ -218,7 +230,11 @@ pub fn apply(
         fs::copy(folder.join(name), dest)?;
     }
     fs::create_dir_all(target)?;
-    for (label, args) in STEPS {
+    // The same object format, so that the ids of the two commits can be compared.
+    let format = git(&folder, &["rev-parse", "--show-object-format"])?;
+    let format = format!("--object-format={}", format.trim());
+    let init: &[&str] = &["init", "-q", "-b", "main", &format];
+    for (label, args) in std::iter::once(("init", init)).chain(STEPS) {
         let done = git_output(target, args)?;
         if !done.status.success() {
             writeln!(
@@ -230,7 +246,7 @@ pub fn apply(
             return Ok(1);
         }
     }
-    let missing = mismatches(&folder, target, &files);
+    let missing = mismatches(&folder, target, &files)?;
     if let Some(first) = missing.first() {
         writeln!(
             err,

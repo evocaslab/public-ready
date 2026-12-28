@@ -13,16 +13,18 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use crate::accepted::Accepted;
 use crate::checks::shown;
 use crate::checks_remote::{LiveRemote, Remote};
-use crate::git::TrackedFile;
+use crate::content;
+use crate::git::{TrackedFile, git, whole_history};
 use crate::{Options, Outcome};
+
+/// File versions not read in full: blob id to its first place and why.
+pub type Opaque = BTreeMap<String, (String, &'static str)>;
 
 /// Largest file or file version read, in bytes; a larger one is a gap.
 pub const MAX_BLOB: u64 = 10_000_000;
-
-/// The shortest run of printable characters read from a binary file.
-const MIN_RUN: usize = 6;
 
 /// Where a line of the history stands.
 #[derive(Clone, Copy, Debug)]
@@ -53,8 +55,8 @@ pub struct Published {
     pub origin_only: BTreeSet<String>,
     /// What was not read, in words.
     pub gaps: Vec<String>,
-    /// Paths of compressed files, whose content was not unpacked.
-    pub packed: BTreeSet<String>,
+    /// File versions whose content was not read, accepted ones left out by `judged`.
+    pub opaque: Opaque,
 }
 
 /// A mirror clone of `origin`, made once per run.
@@ -89,9 +91,8 @@ fn command(repo: &Path, args: &[&str]) -> Command {
             command.env_remove(key);
         }
     }
-    command
-        .env("GIT_NO_REPLACE_OBJECTS", "1")
-        .env("GIT_NO_LAZY_FETCH", "1");
+    whole_history(&mut command);
+    command.env("GIT_NO_LAZY_FETCH", "1");
     command
 }
 
@@ -110,7 +111,7 @@ pub(crate) fn as_stdin(text: &str) -> io::Result<Stdio> {
 }
 
 /// The standard output of a `git` call that must succeed.
-fn read_git(repo: &Path, args: &[&str], input: Option<&str>) -> io::Result<String> {
+pub(crate) fn read_git(repo: &Path, args: &[&str], input: Option<&str>) -> io::Result<String> {
     let mut command = command(repo, args);
     if let Some(input) = input {
         command.stdin(as_stdin(input)?);
@@ -127,66 +128,6 @@ pub fn is_shallow(repo: &Path) -> io::Result<bool> {
     Ok(read_git(repo, &["rev-parse", "--is-shallow-repository"], None)?.trim() == "true")
 }
 
-fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
-    let units = bytes.as_chunks::<2>().0.iter().copied().map(unit);
-    char::decode_utf16(units)
-        .map(|found| found.unwrap_or(char::REPLACEMENT_CHARACTER))
-        .collect()
-}
-
-/// The text of a file: UTF-8, UTF-16 or UTF-32 as text, anything else with NUL bytes as its printable runs.
-#[must_use]
-pub fn decode(bytes: &[u8]) -> String {
-    let zeros = |skip: usize, step: usize| {
-        bytes
-            .iter()
-            .skip(skip)
-            .step_by(step)
-            .filter(|byte| **byte == 0)
-            .count()
-    };
-    let all = zeros(0, 1);
-    if all.saturating_mul(10) > bytes.len().saturating_mul(6) {
-        // UTF-32: two zeros of every four bytes at one end, hardly any in the low byte at the other.
-        let unit = bytes.len() / 4;
-        let full = |skip: usize| zeros(skip, 4).saturating_mul(10) >= unit.saturating_mul(9);
-        let low = |skip: usize| zeros(skip, 4).saturating_mul(2) < unit;
-        let wide = (full(2) && full(3) && low(0)) || (full(0) && full(1) && low(3));
-        // Elsewhere NULs part one field from the next.
-        let kept: Vec<u8> = if wide {
-            bytes.iter().copied().filter(|byte| *byte != 0).collect()
-        } else {
-            bytes
-                .iter()
-                .map(|byte| if *byte == 0 { b'\n' } else { *byte })
-                .collect()
-        };
-        return String::from_utf8_lossy(&kept).into_owned();
-    }
-    match bytes {
-        [0xFF, 0xFE, rest @ ..] => return utf16(rest, u16::from_le_bytes),
-        [0xFE, 0xFF, rest @ ..] => return utf16(rest, u16::from_be_bytes),
-        _ if all == 0 => return String::from_utf8_lossy(bytes).into_owned(),
-        _ => {}
-    }
-    let half = bytes.len() / 2;
-    let (even, odd) = (zeros(0, 2), zeros(1, 2));
-    let mostly = |count: usize| count.saturating_mul(10) > half.saturating_mul(3);
-    let hardly = |count: usize| count.saturating_mul(10) < half;
-    if mostly(odd) && hardly(even) {
-        return utf16(bytes, u16::from_le_bytes);
-    }
-    if mostly(even) && hardly(odd) {
-        return utf16(bytes, u16::from_be_bytes);
-    }
-    let runs: Vec<String> = bytes
-        .split(|byte| !(byte.is_ascii_graphic() || *byte == b' ' || *byte == b'\t'))
-        .filter(|run| run.len() >= MIN_RUN)
-        .map(|run| String::from_utf8_lossy(run).into_owned())
-        .collect();
-    runs.join("\n")
-}
-
 /// Every tracked file decoded, and the paths that could not be read (too large, missing or unreadable).
 ///
 /// A symlink's text is its target; a submodule is another repo and is left out.
@@ -195,21 +136,24 @@ pub fn tracked_read(repo: &Path) -> io::Result<(Vec<TrackedFile>, Vec<String>)> 
     let (mut files, mut unread) = (Vec::new(), Vec::new());
     for name in listing.split('\0').filter(|name| !name.is_empty()) {
         let path = repo.join(name);
-        let text = match fs::symlink_metadata(&path) {
+        let read = match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_dir() => continue,
             Ok(meta) if meta.is_symlink() => {
-                fs::read_link(&path).map(|target| target.to_string_lossy().into_owned())
+                fs::read_link(&path).map(|target| (target.to_string_lossy().into_owned(), None))
             }
-            Ok(meta) if meta.len() <= MAX_BLOB => fs::read(&path).map(|bytes| decode(&bytes)),
+            Ok(meta) if meta.len() <= MAX_BLOB => {
+                fs::read(&path).map(|bytes| content::read(std::iter::once(name), &bytes))
+            }
             Ok(_) | Err(_) => {
                 unread.push(name.to_owned());
                 continue;
             }
         };
-        match text {
-            Ok(text) => files.push(TrackedFile {
+        match read {
+            Ok((text, opaque)) => files.push(TrackedFile {
                 name: name.to_owned(),
                 text,
+                opaque,
             }),
             Err(_) => unread.push(name.to_owned()),
         }
@@ -217,51 +161,49 @@ pub fn tracked_read(repo: &Path) -> io::Result<(Vec<TrackedFile>, Vec<String>)> 
     Ok((files, unread))
 }
 
-/// Whether the file at this path holds its text compressed, which no check unpacks.
-fn is_packed(path: &str) -> bool {
-    Path::new(path)
-        .extension()
-        .and_then(std::ffi::OsStr::to_str)
-        .is_some_and(|extension| {
-            matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "zip"
-                    | "gz"
-                    | "tgz"
-                    | "bz2"
-                    | "xz"
-                    | "zst"
-                    | "7z"
-                    | "rar"
-                    | "jar"
-                    | "whl"
-                    | "crate"
-                    | "pdf"
-                    | "docx"
-                    | "xlsx"
-                    | "pptx"
-                    | "odt"
-                    | "ods"
-            )
-        })
-}
-
-/// The compressed files among `files`.
-pub(crate) fn packed_of(files: &[TrackedFile]) -> BTreeSet<String> {
-    files
+/// The files of `files` that were not read in full, by the blob id the index has for them.
+pub(crate) fn opaque_of(repo: &Path, files: &[TrackedFile]) -> io::Result<Opaque> {
+    let wanted: BTreeMap<&str, &'static str> = files
         .iter()
-        .filter(|file| is_packed(&file.name))
-        .map(|file| file.name.clone())
-        .collect()
+        .filter_map(|file| Some((file.name.as_str(), file.opaque?)))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(Opaque::new());
+    }
+    Ok(git(repo, &["ls-files", "-s", "-z"])?
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\t'))
+        .filter_map(|(meta, name)| {
+            let id = meta.split_whitespace().nth(1)?;
+            Some((id.to_owned(), (name.to_owned(), *wanted.get(name)?)))
+        })
+        .collect())
 }
 
 /// The findings of one scan, built line by line.
 struct Scan<'a> {
     classify: &'a Classify<'a>,
     hits: BTreeSet<String>,
-    unread: BTreeSet<String>,
-    packed: BTreeSet<String>,
+    opaque: Opaque,
+    /// Everything but file contents, kept for a reader that takes text.
+    lines: Option<Vec<MetaLine>>,
+    /// Gets every file version's text.
+    sink: Option<&'a mut BlobSink<'a>>,
 }
+
+/// A line that is not in a file: a message, an identity or a name.
+pub(crate) struct MetaLine {
+    /// The short id of the commit or tag it belongs to.
+    pub at: String,
+    /// What it is, in words.
+    pub what: &'static str,
+    /// The line.
+    pub text: String,
+}
+
+/// Takes a blob id, its places (path to commit) and its text.
+pub(crate) type BlobSink<'a> =
+    dyn FnMut(&str, &BTreeMap<String, String>, &str) -> io::Result<()> + 'a;
 
 impl Scan<'_> {
     /// A path that itself holds a finding is never repeated.
@@ -274,6 +216,23 @@ impl Scan<'_> {
     }
 
     fn line(&mut self, at: &str, spot: Spot<'_>, line: &str) {
+        let what = match spot {
+            Spot::Message => "commit message",
+            Spot::Identity => "author, committer or tagger",
+            Spot::TagMessage => "tag message",
+            Spot::RefName => "ref name",
+            Spot::FileName => "file name",
+            Spot::Content(_) => "",
+        };
+        if let Some(lines) = &mut self.lines
+            && !what.is_empty()
+        {
+            lines.push(MetaLine {
+                at: at.to_owned(),
+                what,
+                text: line.to_owned(),
+            });
+        }
         for what in (self.classify)(spot, line) {
             let place = match spot {
                 Spot::Message => format!("{at} message"),
@@ -450,9 +409,6 @@ fn read_paths(repo: &Path, input: &str, scan: &mut Scan<'_>) -> io::Result<Blobs
             return Err(io::Error::other("git log --raw ends without a path"));
         };
         if names.insert(path) {
-            if is_packed(path) {
-                scan.packed.insert(path.to_owned());
-            }
             scan.line(sha, Spot::FileName, path);
         }
         let mut meta = token.split_whitespace();
@@ -483,15 +439,15 @@ fn read_blobs(repo: &Path, blobs: &Blobs, scan: &mut Scan<'_>) -> io::Result<()>
         .stderr(Stdio::null())
         .spawn()?;
     let mut out = BufReader::new(child.stdout.take().ok_or_else(|| failed(&args))?);
-    for places in blobs.values() {
+    for (id, places) in blobs {
         let mut header = String::new();
         if out.read_line(&mut header)? == 0 {
             return Err(failed(&args));
         }
-        let gap = |scan: &mut Scan<'_>| {
-            for (path, sha) in places {
-                let path = scan.shown_path(path);
-                scan.unread.insert(format!("{sha} {path}"));
+        let gap = |scan: &mut Scan<'_>, why: &'static str| {
+            if let Some((path, sha)) = places.iter().next() {
+                let place = format!("{sha} {}", scan.shown_path(path));
+                scan.opaque.insert(id.clone(), (place, why));
             }
         };
         // `<id> <type> <size>`, or `<id> missing`.
@@ -500,17 +456,23 @@ fn read_blobs(repo: &Path, blobs: &Blobs, scan: &mut Scan<'_>) -> io::Result<()>
             .nth(2)
             .and_then(|size| size.parse::<u64>().ok())
         else {
-            gap(scan);
+            gap(scan, "missing");
             continue;
         };
         let mut content = out.by_ref().take(size);
         if size > MAX_BLOB {
             io::copy(&mut content, &mut io::sink())?;
-            gap(scan);
+            gap(scan, "over 10 MB");
         } else {
             let mut bytes = Vec::new();
             content.read_to_end(&mut bytes)?;
-            let text = decode(&bytes);
+            let (text, why) = content::read(places.keys().map(String::as_str), &bytes);
+            if let Some(why) = why {
+                gap(scan, why);
+            }
+            if let Some(sink) = &mut scan.sink {
+                sink(id, places, &text)?;
+            }
             for (path, sha) in places {
                 for line in text.lines() {
                     scan.line(sha, Spot::Content(path), line);
@@ -532,10 +494,33 @@ fn scan_repo<'a>(repo: &Path, classify: &'a Classify<'a>) -> io::Result<Scan<'a>
     let mut scan = Scan {
         classify,
         hits: BTreeSet::new(),
-        unread: BTreeSet::new(),
-        packed: BTreeSet::new(),
+        opaque: Opaque::new(),
+        lines: None,
+        sink: None,
     };
-    let tips = read_refs(repo, &mut scan)?;
+    walk(repo, &mut scan)?;
+    Ok(scan)
+}
+
+/// Every line outside the files, and the file versions not read in full; `sink` gets the text of the others.
+pub(crate) fn texts<'a>(
+    repo: &Path,
+    sink: &'a mut BlobSink<'a>,
+) -> io::Result<(Vec<MetaLine>, Opaque)> {
+    let mut scan = Scan {
+        classify: &|_, _| Vec::new(),
+        hits: BTreeSet::new(),
+        opaque: Opaque::new(),
+        lines: Some(Vec::new()),
+        sink: Some(sink),
+    };
+    walk(repo, &mut scan)?;
+    Ok((scan.lines.unwrap_or_default(), scan.opaque))
+}
+
+/// Read every ref, commit, tag, name and file version of `repo` into `scan`.
+fn walk(repo: &Path, scan: &mut Scan<'_>) -> io::Result<()> {
+    let tips = read_refs(repo, scan)?;
     let mut blobs = if tips.commits.is_empty() {
         Blobs::new()
     } else {
@@ -544,8 +529,8 @@ fn scan_repo<'a>(repo: &Path, classify: &'a Classify<'a>) -> io::Result<Scan<'a>
             .iter()
             .flat_map(|id| [id.as_str(), "\n"])
             .collect();
-        read_commits(repo, &input, &mut scan)?;
-        read_paths(repo, &input, &mut scan)?
+        read_commits(repo, &input, scan)?;
+        read_paths(repo, &input, scan)?
     };
     for (blob, short) in tips.blobs {
         blobs
@@ -554,8 +539,7 @@ fn scan_repo<'a>(repo: &Path, classify: &'a Classify<'a>) -> io::Result<Scan<'a>
             .entry("a tagged object".to_owned())
             .or_insert(short);
     }
-    read_blobs(repo, &blobs, &mut scan)?;
-    Ok(scan)
+    read_blobs(repo, &blobs, scan)
 }
 
 /// The mirror of `origin` this run already made, else a new one.
@@ -591,10 +575,7 @@ pub fn published(
     classify: &Classify<'_>,
 ) -> io::Result<Published> {
     let Scan {
-        hits,
-        mut unread,
-        mut packed,
-        ..
+        hits, mut opaque, ..
     } = scan_repo(repo, classify)?;
     let mut gaps = Vec::new();
     if is_shallow(repo)? {
@@ -609,24 +590,31 @@ pub fn published(
             Mirrored::At(folder) => {
                 let mirror = scan_repo(&folder.path().join("mirror.git"), classify)?;
                 origin_only = mirror.hits.difference(&hits).cloned().collect();
-                unread.extend(mirror.unread);
-                packed.extend(mirror.packed);
+                opaque.extend(mirror.opaque);
             }
         }
-    }
-    if !unread.is_empty() {
-        let unread: Vec<String> = unread.into_iter().collect();
-        gaps.push(format!(
-            "{} file version(s) not read (over 10 MB or missing): {}",
-            unread.len(),
-            shown(&unread)
-        ));
     }
     Ok(Published {
         hits,
         origin_only,
         gaps,
-        packed,
+        opaque,
+    })
+}
+
+/// The gap of the file versions not read in full, without the accepted ones.
+pub(crate) fn opaque_gap(opaque: &Opaque, accepted: &Accepted) -> Option<String> {
+    let left: Vec<String> = opaque
+        .iter()
+        .filter(|(id, _)| !accepted.is_read(id))
+        .map(|(id, (place, why))| format!("{place} ({why}, object {id})"))
+        .collect();
+    (!left.is_empty()).then(|| {
+        format!(
+            "{} file version(s) not read or not unpacked: {}",
+            left.len(),
+            shown(&left)
+        )
     })
 }
 
@@ -637,7 +625,8 @@ pub(crate) fn judged(
     tree: &[String],
     history: Option<Published>,
     mut gaps: Vec<String>,
-    mut packed: BTreeSet<String>,
+    mut opaque: Opaque,
+    accepted: &Accepted,
     ok: impl FnOnce() -> String,
 ) -> Outcome {
     let mut found = Vec::new();
@@ -654,18 +643,14 @@ pub(crate) fn judged(
             found.push(format!("on origin only (a pull ref?): {}", shown(&remote)));
         }
         gaps.extend(history.gaps);
-        packed.extend(history.packed);
+        opaque.extend(history.opaque);
     }
+    gaps.extend(opaque_gap(&opaque, accepted));
     if !found.is_empty() {
         Outcome::fail(found.join("; "))
     } else if !gaps.is_empty() {
         Outcome::unknown(format!("nothing found, but {}", gaps.join("; ")))
     } else {
-        let note = if packed.is_empty() {
-            String::new()
-        } else {
-            format!("; {} compressed file(s) not unpacked", packed.len())
-        };
-        Outcome::ok(format!("{}{note}", ok()))
+        Outcome::ok(ok())
     }
 }

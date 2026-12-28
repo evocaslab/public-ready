@@ -107,8 +107,9 @@ fn an_accepted_repo_exits_0() {
 fn an_accept_with_an_unknown_check_exits_2() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
-    // A README that is not UTF-8 cannot be read, so `license-readme` alone is unknown: coverage 80 %, still accepted.
-    std::fs::write(repo.join("README.md"), [0xff]).expect("write README");
+    // A README that is a link to a missing file cannot be read, so `license-readme` alone is unknown: coverage 80 %, still accepted.
+    std::fs::remove_file(repo.join("README.md")).expect("remove README");
+    std::os::unix::fs::symlink("missing", repo.join("README.md")).expect("link README");
     let names = names_list(tmp.path());
     let out = run(
         &[

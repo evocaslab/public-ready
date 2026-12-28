@@ -98,6 +98,39 @@ fn apply_copies_one_commit_and_verifies() {
 }
 
 #[test]
+fn apply_commits_a_tracked_file_that_gitignore_names() {
+    let tmp = tempdir().expect("temp dir");
+    let repo = make_repo(tmp.path(), &[("a.txt", "one\n"), ("kept.log", "k\n")], "ig");
+    fs::write(repo.join(".gitignore"), "*.log\n").expect("write");
+    git(&repo, &["add", "-A"], SAFE_IDENTITY);
+    git(&repo, &["commit", "-q", "-m", "ignore"], SAFE_IDENTITY);
+    let target = tmp.path().join("fresh");
+    let (code, out, err) = run_apply("acme/ig", &target, tmp.path());
+    assert_eq!(code, 0, "stderr: {err}");
+    assert!(out.contains("ok     3 files"), "{out}");
+    let tree = public_ready::git::git(&target, &["ls-tree", "-r", "--name-only", "HEAD"])
+        .expect("git runs");
+    assert_eq!(tree, ".gitignore\na.txt\nkept.log\n");
+}
+
+#[test]
+fn apply_fails_when_the_commit_differs_from_the_source() {
+    let tmp = tempdir().expect("temp dir");
+    let repo = make_repo(tmp.path(), &[("a.txt", "one\n"), ("b.txt", "b\n")], "skip");
+    // `git status` does not look at a skip-worktree file, so its local edit is not refused before the copy.
+    git(
+        &repo,
+        &["update-index", "--skip-worktree", "b.txt"],
+        SAFE_IDENTITY,
+    );
+    fs::write(repo.join("b.txt"), "local\n").expect("write");
+    let target = tmp.path().join("fresh");
+    let (code, out, err) = run_apply("acme/skip", &target, tmp.path());
+    assert_eq!(code, 1, "{out}");
+    assert!(err.contains("first: b.txt"), "{err}");
+}
+
+#[test]
 fn apply_refuses_an_existing_target() {
     let tmp = tempdir().expect("temp dir");
     let _repo = history_repo(tmp.path());

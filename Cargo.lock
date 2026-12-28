@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "evocaslab-public-ready"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "fancy-regex",
@@ -216,6 +216,7 @@ dependencies = [
  "regex",
  "saphyr-parser",
  "serde_json",
+ "sha2",
  "tempfile",
  "toml",
 ]
