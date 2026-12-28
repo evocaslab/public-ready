@@ -59,7 +59,7 @@ repos:
     # A story of docs/user-stories.md marked built must name tests that exist, and the Index must match.
     # README.registry.md (the readme crates.io shows) is current and has no relative link; after a README or
     # version change: `dossier registry --write`.
-    rev: 49e09a4280c99b38f9ebed1028c5a16202c29ae6 # frozen: v0.6.0
+    rev: 862b649525e87a2fe2a96c5c68a995b31f461c16 # frozen: v0.7.0
     hooks:
     -   id: dossier
         name: user stories name existing tests

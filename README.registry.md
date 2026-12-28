@@ -109,7 +109,7 @@ Report a vulnerability privately, never in a public issue: see the
 | `agents-disclosure` | ported | no host, tailnet name, private address or credential location in `AGENTS.md` / `CLAUDE.md` |
 | `brand-kit` | ported | a tracked `brand.yaml` and a brand book |
 | `architecture-docs` | ported | an architecture page and a user stories or use cases page |
-| `dossier` | ported | `dossier check --json`: every check ok; `unknown` without a `dossier` binary |
+| `dossier` | ported | `dossier check --json`: no check fails or is unknown (`n-a`, nothing to check, is counted apart); `unknown` without a `dossier` binary or when no check ran |
 | `readme-current` | new | `dossier check readme-current`: the generated README blocks match the repo; `ok` (n.a.) when `dossier.yaml` declares none; `unknown` without `dossier` 0.7.0 or later |
 | `workflows` | ported | a check workflow (push or pull request) and a release workflow (tag or release trigger) |
 | `agent-entry` | ported | `AGENTS.md` exists; `CLAUDE.md`, when present, holds only `@AGENTS.md` |

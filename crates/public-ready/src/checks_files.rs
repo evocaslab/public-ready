@@ -989,9 +989,10 @@ pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
         Ok(rows) => rows,
         Err(outcome) => return Ok(outcome),
     };
-    let with_status = |wanted: &str| -> Vec<String> {
+    let status = |row: &Value| row.get("status").and_then(Value::as_str).map(str::to_owned);
+    let named = |wanted: &dyn Fn(Option<&str>) -> bool| -> Vec<String> {
         rows.iter()
-            .filter(|row| row.get("status").and_then(Value::as_str) == Some(wanted))
+            .filter(|row| wanted(status(row).as_deref()))
             .map(|row| {
                 row.get("check")
                     .and_then(Value::as_str)
@@ -1000,8 +1001,9 @@ pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
             })
             .collect()
     };
-    let failed = with_status("fail");
-    let unknown = with_status("unknown");
+    let failed = named(&|status| status == Some("fail"));
+    // A status this version does not know is never a pass.
+    let unknown = named(&|status| !matches!(status, Some("ok" | "fail" | "n-a")));
     if !failed.is_empty() {
         return Ok(Outcome::fail(format!(
             "failed: {} (run `dossier check` in the repo for the messages)",
@@ -1014,5 +1016,14 @@ pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
             unknown.join(", ")
         )));
     }
-    Ok(Outcome::ok(format!("{} dossier check(s) ok", rows.len())))
+    // `n-a` is dossier's "nothing to check": it does not fail, and it is not counted as ok.
+    let passed = named(&|status| status == Some("ok")).len();
+    let not_applicable = rows.len().saturating_sub(passed);
+    Ok(match (passed, not_applicable) {
+        (0, _) => Outcome::unknown("no dossier check ran"),
+        (_, 0) => Outcome::ok(format!("{passed} dossier check(s) ok")),
+        _ => Outcome::ok(format!(
+            "{passed} dossier check(s) ok, {not_applicable} n-a"
+        )),
+    })
 }
