@@ -220,6 +220,24 @@ fn a_local_backup_ref_does_not_change_the_history_lines() {
 }
 
 #[test]
+fn a_file_only_on_a_local_backup_ref_is_not_read() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let clean = private_paths(&repo, &quick(&[])).expect("runs").state;
+    fs::write(repo.join("wip.txt"), home_path()).expect("write");
+    git(&repo, &["add", "wip.txt"], SAFE_IDENTITY);
+    git(&repo, &["commit", "-q", "-m", "wip save"], SAFE_IDENTITY);
+    git(
+        &repo,
+        &["update-ref", "refs/backup/wt/save", "HEAD"],
+        SAFE_IDENTITY,
+    );
+    git(&repo, &["reset", "-q", "--hard", "HEAD~1"], SAFE_IDENTITY);
+    let result = private_paths(&repo, &quick(&[])).expect("runs");
+    assert_eq!(result.state, clean, "{}", result.detail);
+}
+
+#[test]
 fn license_readme_failures() {
     let cases: [(&[(&str, &str)], &str); 3] = [
         (&[("README.md", "# Demo App")], "no LICENSE"),
