@@ -1,6 +1,6 @@
 //! The ported checks that read tracked files, manifests and two external tools (batch A): `history-secrets`,
-//! `names`, `package-names`, `agents-disclosure`, `brand-kit`, `architecture-docs`, `dossier`, `workflows`,
-//! `agent-entry`, `backlog-files`, `agent-integration` and `ai-disclosure`.
+//! `names`, `package-names`, `agents-disclosure`, `brand-kit`, `architecture-docs`, `dossier`, `readme-current`,
+//! `workflows`, `agent-entry`, `backlog-files`, `agent-integration` and `ai-disclosure`.
 //!
 //! Same contract as [`crate::checks`]: each takes the clone's folder, reads it without writing and returns an
 //! [`Outcome`]; an `Err` is reported as `unknown` by [`crate::run_checks`]. A missing external tool (`gitleaks`,
@@ -918,21 +918,23 @@ pub fn ai_disclosure(repo: &Path) -> io::Result<Outcome> {
     })
 }
 
-/// `dossier`: `dossier check --json`; a fail fails, an unknown is unknown, no binary is unknown.
-pub fn dossier(repo: &Path) -> io::Result<Outcome> {
-    dossier_with(repo, Path::new("dossier"))
-}
-
-/// [`dossier`] with the program named (a test passes a fake).
-pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
+/// The result rows of `dossier check [names] --json`; the inner `Err` is the `unknown` to report when dossier gave
+/// none.
+fn dossier_rows(
+    repo: &Path,
+    program: &Path,
+    names: &[&str],
+) -> io::Result<Result<Vec<Value>, Outcome>> {
     let target = repo.to_string_lossy();
-    let args = ["check", "--json", "--root", target.as_ref()];
+    let mut args = vec!["check"];
+    args.extend_from_slice(names);
+    args.extend_from_slice(&["--json", "--root", target.as_ref()]);
     let done = match run_tool(program, &args, repo) {
         Ok(done) => done,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Outcome::unknown(
+            return Ok(Err(Outcome::unknown(
                 "no dossier binary (just setup-extras installs it)",
-            ));
+            )));
         }
         Err(error) => return Err(error),
     };
@@ -940,10 +942,59 @@ pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
     let rows = serde_json::from_str::<Value>(&stdout)
         .ok()
         .and_then(|value| value.get("results").and_then(Value::as_array).cloned());
-    let Some(rows) = rows else {
+    Ok(rows.ok_or_else(|| {
         let stderr = String::from_utf8_lossy(&done.stderr);
         let last = stderr.trim().lines().last().unwrap_or("no output");
-        return Ok(Outcome::unknown(format!("dossier gave no result: {last}")));
+        Outcome::unknown(format!("dossier gave no result: {last}"))
+    }))
+}
+
+/// `readme-current`: the generated README blocks match the repo, as `dossier check readme-current` says. A repo that
+/// declares no blocks is `ok` (n.a.).
+pub fn readme_current(repo: &Path) -> io::Result<Outcome> {
+    readme_current_with(repo, Path::new("dossier"))
+}
+
+/// [`readme_current`] with the program named (a test passes a fake).
+pub fn readme_current_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
+    const NEEDS: &str = "needs dossier 0.7.0 or later";
+    let rows = match dossier_rows(repo, program, &["readme-current"])? {
+        Ok(rows) => rows,
+        Err(outcome) => {
+            return Ok(Outcome::unknown(format!("{} ({NEEDS})", outcome.detail)));
+        }
+    };
+    let row = rows
+        .iter()
+        .find(|row| row.get("check").and_then(Value::as_str) == Some("readme-current"));
+    let Some(row) = row else {
+        return Ok(Outcome::unknown(format!(
+            "dossier gave no readme-current result ({NEEDS})"
+        )));
+    };
+    let message = row.get("message").and_then(Value::as_str).unwrap_or("");
+    Ok(match row.get("status").and_then(Value::as_str) {
+        Some("ok") => Outcome::ok(message),
+        Some("n-a") => Outcome::ok(format!("n.a.: {message}")),
+        Some("fail") => Outcome::fail(message),
+        Some("unknown") => Outcome::unknown(message),
+        other => Outcome::unknown(format!(
+            "unknown dossier status `{}`",
+            other.unwrap_or("none")
+        )),
+    })
+}
+
+/// `dossier`: `dossier check --json`; a fail fails, an unknown is unknown, no binary is unknown.
+pub fn dossier(repo: &Path) -> io::Result<Outcome> {
+    dossier_with(repo, Path::new("dossier"))
+}
+
+/// [`dossier`] with the program named (a test passes a fake).
+pub fn dossier_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
+    let rows = match dossier_rows(repo, program, &[])? {
+        Ok(rows) => rows,
+        Err(outcome) => return Ok(outcome),
     };
     let status = |row: &Value| row.get("status").and_then(Value::as_str).map(str::to_owned);
     let named = |wanted: &dyn Fn(Option<&str>) -> bool| -> Vec<String> {

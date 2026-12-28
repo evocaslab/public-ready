@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- New check `readme-current`, after `dossier`: the README blocks that `dossier readme` generates match the repo. A repo
+  that declares none is `ok` (n.a.); without `dossier` 0.7.0 or later it is `unknown`.
 - `dossier`: with dossier 0.7.0, checks with nothing to check (`n-a`) are no longer counted as ok in the detail; it
   is `unknown` when no check ran or one has a status this version does not know.
 - `private-paths` no longer reports the checked repo's own name (`owner/repo` or bare).
