@@ -7,11 +7,50 @@ use std::path::{Path, PathBuf};
 use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host, without_origin};
 use public_ready::checks_files::{
     agent_entry, agent_integration, agents_disclosure, ai_disclosure, architecture_docs,
-    backlog_files, brand_kit, dossier_with, names, package_names, workflows,
+    backlog_files, brand_kit, dossier_with, names, package_names, readme_current_with, workflows,
 };
 use public_ready::secrets::history_secrets_with;
 use public_ready::{Options, State};
 use tempfile::tempdir;
+
+#[test]
+fn readme_current_reads_the_one_row() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let tools = tempdir().expect("tempdir");
+    let cases = [
+        ("ok", State::Ok, "blocks match"),
+        ("n-a", State::Ok, "n.a.: blocks match"),
+        ("fail", State::Fail, "blocks match"),
+        ("unknown", State::Unknown, "blocks match"),
+        ("later-word", State::Unknown, "later-word"),
+    ];
+    for (status, expected, detail) in cases {
+        let json = format!(
+            "{{\"results\":[{{\"check\":\"readme-current\",\"status\":\"{status}\",\"message\":\"blocks match\"}}]}}"
+        );
+        let tool = fake_tool(tools.path(), &json, 0);
+        let result = state_of(readme_current_with(&repo, &tool));
+        assert_eq!(result.state, expected, "{status}: {}", result.detail);
+        assert!(result.detail.contains(detail), "{}", result.detail);
+    }
+}
+
+#[test]
+fn readme_current_is_unknown_without_an_answer() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let tools = tempdir().expect("tempdir");
+    let missing = state_of(readme_current_with(&repo, &missing_tool()));
+    assert_eq!(missing.state, State::Unknown);
+    // A dossier older than 0.7.0 does not know the check and prints no JSON; an empty list is no answer either.
+    for (stdout, code) in [("", 2), ("{\"results\":[]}", 0)] {
+        let tool = fake_tool(tools.path(), stdout, code);
+        let result = state_of(readme_current_with(&repo, &tool));
+        assert_eq!(result.state, State::Unknown, "{}", result.detail);
+        assert!(result.detail.contains("0.7.0"), "{}", result.detail);
+    }
+}
 
 #[test]
 fn ai_disclosure_wants_a_section_that_names_ai() {
@@ -695,10 +734,14 @@ fn dossier_reads_json() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     let tools = tempdir().expect("tempdir");
-    let cases: [(&[&str], State, &str); 3] = [
+    let cases: [(&[&str], State, &str); 6] = [
         (&["ok", "fail", "unknown"], State::Fail, "failed: c1"),
         (&["ok", "unknown"], State::Unknown, "could not tell: c1"),
         (&["ok", "ok"], State::Ok, "2 dossier check(s) ok"),
+        // dossier 0.7.0: nothing to check is `n-a`, which is not counted as ok.
+        (&["ok", "n-a"], State::Ok, "1 dossier check(s) ok, 1 n-a"),
+        (&["n-a"], State::Unknown, "no dossier check ran"),
+        (&["ok", "new"], State::Unknown, "could not tell: c1"),
     ];
     for (statuses, expected, detail) in cases {
         let rows: Vec<String> = statuses

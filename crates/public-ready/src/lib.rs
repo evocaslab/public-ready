@@ -101,7 +101,7 @@ pub struct Row {
 }
 
 /// Every check id in output order, the same order as `public_ready.py`.
-pub const CHECK_IDS: [&str; 25] = [
+pub const CHECK_IDS: [&str; 26] = [
     "history-secrets",
     "private-paths",
     "client-names",
@@ -115,6 +115,7 @@ pub const CHECK_IDS: [&str; 25] = [
     "brand-kit",
     "architecture-docs",
     "dossier",
+    "readme-current",
     "workflows",
     "agent-entry",
     "backlog-files",
@@ -197,6 +198,7 @@ fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
         "brand-kit" => checks_files::brand_kit(repo),
         "architecture-docs" => checks_files::architecture_docs(repo),
         "dossier" => checks_files::dossier(repo),
+        "readme-current" => checks_files::readme_current(repo),
         "workflows" => checks_files::workflows(repo),
         "agent-entry" => checks_files::agent_entry(repo),
         "backlog-files" => checks_files::backlog_files(repo),
