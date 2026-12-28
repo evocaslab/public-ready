@@ -13,3 +13,13 @@ reason = "A local read-only checker: it opens the repo folder its own user passe
 paths = ["crates/public-ready/src/checks_files.rs", "crates/public-ready/src/checks_remote.rs"]
 rules = ["rust-command-dynamic"]
 reason = "Runs gitleaks, dossier or the scanner its own user names with --scanner, with a fixed argument list and no shell"
+
+[[ignore]]
+paths = ["crates/public-ready/src/checks_licensing.rs", "crates/public-ready/src/secrets.rs"]
+rules = ["rust-command-dynamic"]
+reason = "Runs reuse or gitleaks as its own user names it, with a fixed argument list and no shell"
+
+[[ignore]]
+paths = ["crates/public-ready/src/secrets.rs"]
+rules = ["rust-fs-dynamic-path"]
+reason = "Writes its own numbered batch files into a temporary folder it made"
