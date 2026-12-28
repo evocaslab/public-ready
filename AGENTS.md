@@ -54,6 +54,13 @@ with the hooks or recipes it describes.
   continues, and lands only by the dev flow.
 - Conformance: dev-flow
 
+## Tasks live in HQ
+
+This repo keeps no `docs/backlog/B-*.md` files: its tasks live in HQ's backlog (`backlog_repo.source = hub`). Pick,
+claim, note, file and close them with the `hq` MCP (`backlog_next`, `backlog_file`, `backlog_done`) or `hq backlog`;
+the `no-backlog-files` hook refuses an item file. The old text of an item:
+`git log --diff-filter=D -p -- docs/backlog/<id>.md`.
+
 ## Layout
 
 - `crates/public-ready/`: package `evocaslab-public-ready`; library `public_ready` (`checks*.rs` the checks,

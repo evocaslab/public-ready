@@ -59,7 +59,7 @@ repos:
     # A story of docs/user-stories.md marked built must name tests that exist, and the Index must match.
     # README.registry.md (the readme crates.io shows) is current and has no relative link; after a README or
     # version change: `dossier registry --write`.
-    rev: a9ce57e011a4f188fad785845d72a0d2df8826e8 # frozen: v0.8.0
+    rev: 019d5f4f6b23641d29b4f9daafc6d702f7a486a6 # frozen: v0.8.2
     hooks:
     -   id: dossier
         name: user stories name existing tests
@@ -71,6 +71,13 @@ repos:
 -   repo: local
     # Rust hooks (the gate runs the same commands itself): fmt and clippy on commit, the rest on push.
     hooks:
+    -   id: no-backlog-files
+        # Items live in the backlog hub: no docs/backlog item file in a commit.
+        name: no backlog item files
+        entry: tierline backlog-files
+        language: python
+        additional_dependencies: ["evocaslab-tierline==0.6.0"]
+        files: ^docs/backlog/B-[^/]*\.md$
     -   id: needs-lint
         # needs.yaml: schema, pins, one-line reasons.
         name: needs.yaml lint
