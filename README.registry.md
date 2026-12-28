@@ -199,14 +199,14 @@ it outside the checked repo; a list inside it is refused, and so is one with an 
 
 ```toml
 [[accepted]]
-object = "1d3627ea171444ffb6325c55e4e3e05a6dd1b3ae"
+object = "<object id of the file version, 40 characters>"
 place = "line 3"
 finding = "aws-access-token"
 fingerprint = "0123456789abcdef"
 reason = "an invented key in a test"
 
 [[accepted]]
-object = "9f2c1f0e7d3b5a68c4e1d2f3a4b5c6d7e8f90a1b"
+object = "<object id of the unread file, 40 characters>"
 finding = "not-read"
 reason = "a photo, looked at by hand"
 ```
