@@ -202,6 +202,24 @@ fn commit_identity_on_another_remote_is_ignored() {
 }
 
 #[test]
+fn a_local_backup_ref_does_not_change_the_history_lines() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    git(
+        &repo,
+        &["commit", "-q", "--allow-empty", "-m", "wip save"],
+        &mail("jane", "mailbox.io"),
+    );
+    git(
+        &repo,
+        &["update-ref", "refs/backup/wt/save", "HEAD"],
+        SAFE_IDENTITY,
+    );
+    git(&repo, &["reset", "-q", "--hard", "HEAD~1"], SAFE_IDENTITY);
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Ok);
+}
+
+#[test]
 fn license_readme_failures() {
     let cases: [(&[(&str, &str)], &str); 3] = [
         (&[("README.md", "# Demo App")], "no LICENSE"),

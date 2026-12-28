@@ -3,7 +3,7 @@
 //!
 //! What cannot be read is a gap, never silently skipped: a check with a gap and no finding is `unknown`. The history
 //! is read blob by blob (`git cat-file --batch`), not as patches, so removed files, merge results and UTF-16 text are
-//! seen. Refs of other remotes and the stash are left out: they never reach the public repo.
+//! seen. Refs of other remotes, the stash and `refs/backup/` are left out: they never reach the public repo.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -326,7 +326,7 @@ fn read_refs(repo: &Path, scan: &mut Scan<'_>) -> io::Result<Tips> {
         };
         let other_remote =
             name.starts_with("refs/remotes/") && !name.starts_with("refs/remotes/origin/");
-        if other_remote || name == "refs/stash" {
+        if other_remote || name == "refs/stash" || name.starts_with("refs/backup/") {
             continue;
         }
         scan.line(short, Spot::RefName, name);

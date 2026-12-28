@@ -5,6 +5,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- History checks no longer read local saves under `refs/backup/`: they are never pushed, so they cannot fail a repo.
 - `kind: game` in the registry: `brand-kit`, `workflows`, `agent-integration` and `docs-site` have a rule of their own
   for small browser games (README, Checks). Other kinds and repos without a registry entry are judged as before.
 - New check `readme-current`, after `dossier`: the README blocks that `dossier readme` generates match the repo. A repo

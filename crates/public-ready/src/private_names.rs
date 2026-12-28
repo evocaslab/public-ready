@@ -319,7 +319,15 @@ pub fn tree_hits(repo: &Path, deny: &DenyList, options: &TreeOptions) -> io::Res
 /// Matched here and not by `git log -G`: git takes POSIX expressions, which cannot express a whole-word name.
 pub fn history_hits(repo: &Path, deny: &DenyList) -> io::Result<Vec<String>> {
     let mut hits = BTreeSet::new();
-    let messages = git(repo, &["log", "--all", "-z", "--format=%h%n%B"], false)?;
+    // Local WIP saves (`refs/backup/`) are never pushed, so they do not change the verdict.
+    let args = [
+        "log",
+        "--exclude=refs/backup/*",
+        "--all",
+        "-z",
+        "--format=%h%n%B",
+    ];
+    let messages = git(repo, &args, false)?;
     for record in messages.split('\0') {
         let (sha, message) = record.split_once('\n').unwrap_or((record, ""));
         hits.extend(
@@ -336,6 +344,7 @@ pub fn history_hits(repo: &Path, deny: &DenyList) -> io::Result<Vec<String>> {
 fn diff_hits(repo: &Path, deny: &DenyList, hits: &mut BTreeSet<String>) -> io::Result<()> {
     let args = [
         "log",
+        "--exclude=refs/backup/*",
         "--all",
         "--diff-merges=first-parent",
         "-p",

@@ -176,7 +176,7 @@ fn count(seen: &mut Counted, who: (String, String)) {
 /// Every (name, e-mail) pair seen as author or committer over all refs, with its commit count.
 pub fn identities(repo: &Path) -> io::Result<Counted> {
     let format = format!("--format=%an{SEP}%ae{SEP}%cn{SEP}%ce");
-    let text = git(repo, &["log", "--all", &format])?;
+    let text = git(repo, &["log", "--exclude=refs/backup/*", "--all", &format])?;
     let mut seen = Counted::new();
     for line in text.lines() {
         let mut parts = line.split(SEP).map(str::to_owned);

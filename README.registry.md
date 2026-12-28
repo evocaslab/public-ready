@@ -184,7 +184,7 @@ every file that any branch, tag or `origin` ref ever held (removed ones too), co
 file names and identities. A file is read in full when it is UTF-8, UTF-16 or UTF-32 text from end to end, or a PNG or
 icon with only known, uncompressed parts (the pixels are not looked at). Of any other file (an archive, a PDF, a JPEG, a
 font, a program, text in an older encoding, a Git LFS object) only the readable text is searched: a clean check is then
-`unknown`, until each file version is accepted. Extra headers of a commit are not read. Refs of other remotes and the stash are left out. A finding
+`unknown`, until each file version is accepted. Extra headers of a commit are not read. Refs of other remotes, the stash and local saves under `refs/backup/` are left out. A finding
 names the commit and the file. A check is `unknown` when a part could not be read: a shallow clone, a file over
 10 MB, an unreadable file, or `origin` not mirrored (`--offline`).
 
