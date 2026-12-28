@@ -55,7 +55,7 @@ pub struct Published {
     pub origin_only: BTreeSet<String>,
     /// What was not read, in words.
     pub gaps: Vec<String>,
-    /// File versions whose content was not read, accepted ones left out by [`judged`].
+    /// File versions whose content was not read, accepted ones left out by `judged`.
     pub opaque: Opaque,
 }
 

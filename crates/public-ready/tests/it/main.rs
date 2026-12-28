@@ -9,6 +9,8 @@ mod checks_community;
 #[cfg(test)]
 mod checks_files;
 #[cfg(test)]
+mod checks_game;
+#[cfg(test)]
 mod checks_history;
 #[cfg(test)]
 mod checks_licensing;
