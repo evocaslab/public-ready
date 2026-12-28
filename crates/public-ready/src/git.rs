@@ -41,6 +41,15 @@ pub fn git_output(repo: &Path, args: &[&str]) -> io::Result<Output> {
     command.output()
 }
 
+/// Every tracked path, in `git ls-files` order.
+pub fn tracked_names(repo: &Path) -> io::Result<Vec<String>> {
+    Ok(git(repo, &["ls-files", "-z"])?
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// Every tracked regular text file under 1 MB (symlinks, binary and unreadable files are skipped).
 pub fn tracked_text(repo: &Path) -> io::Result<Vec<TrackedFile>> {
     let listing = git(repo, &["ls-files", "-z"])?;

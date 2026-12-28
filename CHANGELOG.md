@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased]
 
+- `kind: game` in the registry: `brand-kit`, `workflows`, `agent-integration` and `docs-site` have a rule of their own
+  for small browser games (README, Checks). Other kinds and repos without a registry entry are judged as before.
 - New check `readme-current`, after `dossier`: the README blocks that `dossier readme` generates match the repo. A repo
   that declares none is `ok` (n.a.); without `dossier` 0.7.0 or later it is `unknown`.
 - `dossier`: with dossier 0.7.0, checks with nothing to check (`n-a`) are no longer counted as ok in the detail; it
