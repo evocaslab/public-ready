@@ -1,10 +1,10 @@
-//! The ported checks that read tracked files, manifests and two external tools (batch A): `history-secrets`,
+//! The ported checks that read tracked files, manifests and one external tool (batch A):
 //! `names`, `package-names`, `agents-disclosure`, `brand-kit`, `architecture-docs`, `dossier`, `readme-current`,
 //! `workflows`, `agent-entry`, `backlog-files`, `agent-integration` and `ai-disclosure`.
 //!
 //! Same contract as [`crate::checks`]: each takes the clone's folder, reads it without writing and returns an
-//! [`Outcome`]; an `Err` is reported as `unknown` by [`crate::run_checks`]. A missing external tool (`gitleaks`,
-//! `dossier`) is `unknown`, never a pass.
+//! [`Outcome`]; an `Err` is reported as `unknown` by [`crate::run_checks`]. A missing external tool
+//! (`dossier`) is `unknown`, never a pass.
 //!
 //! The `names` check is a port of the `naming-prefixed-names` conformance check,
 //! done natively so this tool needs no other checkout. Crate API facts: `toml` 1.x parses a document with
@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::Outcome;
 use crate::git::{TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_text};
-use crate::scan::{as_stdin, is_shallow, tracked_read};
+use crate::scan::tracked_read;
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
 const MAX_SHOWN: usize = 5;
@@ -89,76 +89,6 @@ fn read_lossy(path: &Path) -> io::Result<String> {
 /// The last path component of a repo-relative name.
 fn file_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
-}
-
-/// `history-secrets`: gitleaks over the whole history of the clone.
-pub fn history_secrets(repo: &Path) -> io::Result<Outcome> {
-    history_secrets_with(repo, Path::new("gitleaks"))
-}
-
-/// [`history_secrets`] with the gitleaks program named (a test passes a fake).
-pub fn history_secrets_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
-    let target = repo.to_string_lossy();
-    let args = [
-        "git",
-        "--redact",
-        "--no-banner",
-        "--exit-code",
-        "1",
-        target.as_ref(),
-    ];
-    let done = match run_tool(program, &args, repo) {
-        Ok(done) => done,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Outcome::unknown("gitleaks is not installed"));
-        }
-        Err(error) => return Err(error),
-    };
-    let secret = || {
-        Outcome::fail(
-            "gitleaks found a secret in the history: run `gitleaks git --redact -v` in the clone",
-        )
-    };
-    let broken = |code: Option<i32>| {
-        Outcome::unknown(code.map_or_else(
-            || "gitleaks was stopped by a signal".to_owned(),
-            |code| format!("gitleaks exited {code}"),
-        ))
-    };
-    match done.status.code() {
-        Some(0) => {}
-        Some(1) => return Ok(secret()),
-        code => return Ok(broken(code)),
-    }
-    // `gitleaks git` reads the patches only.
-    let mut messages = git(repo, &["log", "--all", "--format=%B"])?;
-    messages.push_str(&git(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%(refname)%0a%(contents)",
-            "refs/tags",
-        ],
-    )?);
-    let mut command = Command::new(program);
-    command
-        .args(["stdin", "--redact", "--no-banner", "--exit-code", "1"])
-        .current_dir(repo)
-        .stdin(as_stdin(&messages)?);
-    match command.output()?.status.code() {
-        Some(0) => {}
-        Some(1) => {
-            return Ok(Outcome::fail(
-                "gitleaks found a secret in a commit or tag message",
-            ));
-        }
-        code => return Ok(broken(code)),
-    }
-    Ok(if is_shallow(repo)? {
-        Outcome::unknown("nothing found, but shallow clone: the older history is not here")
-    } else {
-        Outcome::ok("no finding in the history's patches, commit and tag messages")
-    })
 }
 
 /// A string-valued key of a TOML table.

@@ -10,6 +10,7 @@
 //! (Python's `splitlines` also splits at form feeds and Unicode separators), so a finding's line number can differ in
 //! files that contain those.
 
+pub mod accepted;
 pub mod agent;
 pub mod checks;
 pub mod checks_community;
@@ -18,6 +19,7 @@ pub mod checks_history;
 pub mod checks_licensing;
 pub mod checks_remote;
 pub mod cli;
+mod content;
 pub mod descriptions;
 pub mod fresh_history;
 pub mod git;
@@ -26,6 +28,7 @@ pub mod ommascore;
 pub mod private_names;
 pub mod runners;
 pub mod scan;
+pub mod secrets;
 
 use std::fmt;
 use std::io;
@@ -150,6 +153,8 @@ pub struct Options {
     pub remote: Option<Arc<dyn checks_remote::Remote>>,
     /// Run only the cheap checks in [`QUICK_IDS`] (no history scan, no network).
     pub quick: bool,
+    /// Findings a person accepted, from the `--accepted` file outside the checked repo.
+    pub accepted: accepted::Accepted,
     /// The mirror of `origin` the history checks share; `None` makes each check clone its own.
     pub mirrored: Option<Arc<scan::Mirrored>>,
 }
@@ -186,7 +191,7 @@ pub fn run_checks(repo: &Path, options: &Options) -> Vec<Row> {
 
 fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
     let result = match id {
-        "history-secrets" => checks_files::history_secrets(repo),
+        "history-secrets" => secrets::history_secrets(repo, options),
         "names" => checks_files::names(repo),
         "package-names" => checks_files::package_names(repo),
         "agents-disclosure" => checks_files::agents_disclosure(repo),

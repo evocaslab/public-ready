@@ -18,6 +18,8 @@ pub struct TrackedFile {
     pub name: String,
     /// The file's UTF-8 text.
     pub text: String,
+    /// Why `text` is not all that the file holds (`compressed`, `LFS pointer`).
+    pub opaque: Option<&'static str>,
 }
 
 /// Run `git` in `repo` with the hook variables removed (a hook exports its own repository), return stdout.
@@ -38,7 +40,17 @@ pub fn git_output(repo: &Path, args: &[&str]) -> io::Result<Output> {
             command.env_remove(key);
         }
     }
+    whole_history(&mut command);
     command.output()
+}
+
+/// Make `command` read the history as it is pushed: no replace refs and no `info/grafts` of this clone.
+///
+/// The graft file named must not exist: git prints a hint for one that does, even an empty one.
+pub(crate) fn whole_history(command: &mut Command) {
+    command
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_GRAFT_FILE", "/nonexistent/grafts");
 }
 
 /// Every tracked regular text file under 1 MB (symlinks, binary and unreadable files are skipped).
@@ -56,6 +68,7 @@ pub fn tracked_text(repo: &Path) -> io::Result<Vec<TrackedFile>> {
             found.push(TrackedFile {
                 name: name.to_owned(),
                 text,
+                opaque: None,
             });
         }
     }

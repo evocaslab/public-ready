@@ -1,16 +1,16 @@
 //! `client-names` on throwaway repos: every name and host here is made up.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use public_ready::checks_history::client_names;
-use public_ready::checks_remote::Remote;
 use public_ready::{Options, Outcome, State};
-use serde_json::Value;
 use tempfile::tempdir;
 
-use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host};
+use crate::common::{
+    GOOD, Origin, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host, without_origin,
+};
 
 /// A client's display name invented for the tests.
 const CLIENT: &str = "zorg portal";
@@ -31,10 +31,6 @@ fn commit(repo: &Path, file: &str, text: &str, message: &str) {
     fs::write(repo.join(file), text).expect("write");
     git(repo, &["add", "-A"], SAFE_IDENTITY);
     git(repo, &["commit", "-q", "-m", message], SAFE_IDENTITY);
-}
-
-fn without_origin(repo: &Path) {
-    git(repo, &["remote", "remove", "origin"], SAFE_IDENTITY);
 }
 
 #[test]
@@ -118,31 +114,6 @@ fn no_list_and_offline_are_unknown_never_a_pass() {
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     assert_eq!(check(&repo, &Options::default()).state, State::Unknown);
     assert_eq!(check(&repo, &options(&[CLIENT])).state, State::Unknown);
-}
-
-/// An origin whose "mirror" is a local repo.
-#[derive(Debug)]
-struct Origin(PathBuf);
-
-impl Remote for Origin {
-    fn gh_get(&self, _path: &str) -> (u16, Option<Value>) {
-        (0, None)
-    }
-
-    fn http_status(&self, _url: &str) -> u16 {
-        0
-    }
-
-    fn mirror(&self, _url: &str, into: &Path) -> bool {
-        let source = self.0.to_str().expect("utf-8 path");
-        let target = into.to_str().expect("utf-8 path");
-        git(
-            &self.0,
-            &["clone", "-q", "--mirror", source, target],
-            SAFE_IDENTITY,
-        );
-        true
-    }
 }
 
 #[test]

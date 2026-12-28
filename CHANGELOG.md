@@ -26,12 +26,32 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
 - `self-hosted`: any `runs-on` label that is not GitHub's (label lists and bare labels) is `fail`; a runner group,
   an expression whose values are not in the job's matrix or a workflow that is not valid YAML is `unknown`.
 - `history-secrets` also scans commit and tag messages.
+- `history-secrets` reads the history with gitleaks' default rules, not with the checked repo's settings. What only the
+  repo's `.gitleaks.toml`, `.gitleaksignore` or a `gitleaks:allow` comment hides is `unknown`, listed as "silenced by
+  the repo"; rules the repo adds still count. Files that `.gitattributes` marks as binary are read too.
+- `history-secrets` reads every ref of `origin`, pull refs included, and is `unknown` with `--offline` (when there is an
+  `origin`) or when `origin` cannot be cloned.
+- `fresh-history apply` also commits tracked files that an ignore rule names, and compares the new commit with the
+  source's commit: a file that is missing or differs there is a failure.
+- Library: `history_secrets` moved from `checks_files` to `secrets` and takes the `Options`.
 - `package-names` is `unknown` for a manifest that does not parse, and no longer counts a name allowed by
   `allowed-names.toml` as prefixed.
 - A private name, client name or personal address is cut out of every detail.
 - `self-hosted`: a job that calls a workflow of another repo is `unknown`, since its runner is not seen.
 - `agents-disclosure` reads instruction files of any size and encoding up to 10 MB; one it cannot read is `unknown`.
-- An `ok` of `private-paths`, `emails` or `client-names` says how many compressed files were not unpacked.
+- `private-paths`, `emails`, `client-names` and `history-secrets` are `unknown` for a history with a file that is not
+  Unicode text from end to end, a PNG or an icon with only known, uncompressed parts: archives, PDFs, JPEGs, fonts,
+  programs, older text encodings and Git LFS pointers. Accept each such file version with `--accepted`.
+- `history-secrets` also reads binary and UTF-16 files, lock files (their checksums left out), changes made in a merge
+  commit, tagged files, and the names of files, refs and people. A finding names the object id and gitleaks' rule.
+- `history-secrets` is `unknown`, not `fail`, for a `.gitleaks.toml` that does not load, and `unknown` when git stops
+  the scan early.
+- Every history check ignores this clone's `info/grafts` and replace refs.
+- `check --accepted FILE`: a list, kept outside the checked repo, of findings a person accepts. An entry covers one
+  finding: git object, place, rule and a fingerprint of the value, with a reason. `history-secrets` lists every finding
+  with these, never the value.
+- `history-secrets` gives gitleaks long texts in overlapping pieces, so a key at the border of two is found.
+- Library: `Options` has the new field `accepted`.
 - No longer findings: a Windows path with a placeholder (`C:\Users\<you>`), and names such as `logo@dark.png` or
   `getty@tty1.service`.
 - `self-hosted`: a command flag such as `--deny-self-hosted-runners` in a workflow is no longer reported as a

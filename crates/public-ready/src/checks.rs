@@ -11,7 +11,7 @@ use std::path::Path;
 use regex::Regex;
 
 use crate::git::{base_name, identity_domains, pattern, slug_of};
-use crate::scan::{self, Spot, judged, packed_of, tracked_read};
+use crate::scan::{self, Spot, judged, opaque_of, tracked_read};
 use crate::{Options, Outcome};
 
 /// How many `path:line` hits a detail names before it says `(+N more)`.
@@ -182,13 +182,21 @@ pub fn private_paths(repo: &Path, options: &Options) -> io::Result<Outcome> {
                 .to_owned(),
         );
     }
-    Ok(judged(&tree, history, gaps, packed_of(&files), || {
-        format!(
-            "{} tracked files clean{}",
-            files.len(),
-            scope(options.quick)
-        )
-    }))
+    let opaque = opaque_of(repo, &files)?;
+    Ok(judged(
+        &tree,
+        history,
+        gaps,
+        opaque,
+        &options.accepted,
+        || {
+            format!(
+                "{} tracked files clean{}",
+                files.len(),
+                scope(options.quick)
+            )
+        },
+    ))
 }
 
 /// `names` without the repo's own `owner/repo` and bare name (from `origin`, else the folder).
@@ -307,7 +315,7 @@ fn is_file_name(domain: &str) -> bool {
 }
 
 /// Whether a path is a lock file (`Cargo.lock`, `uv.lock`, `package-lock.json`).
-fn is_lock_file(name: &str) -> bool {
+pub(crate) fn is_lock_file(name: &str) -> bool {
     let base = name.rsplit('/').next().unwrap_or(name);
     Path::new(base)
         .extension()
@@ -375,12 +383,20 @@ pub fn emails(repo: &Path, options: &Options) -> io::Result<Outcome> {
     }
     problems.extend(tree);
     let gaps = unread_gap(&unread).into_iter().collect();
-    Ok(judged(&problems, history, gaps, packed_of(&files), || {
-        format!(
-            "tracked files and commit identities use safe domains only{}",
-            scope(options.quick)
-        )
-    }))
+    let opaque = opaque_of(repo, &files)?;
+    Ok(judged(
+        &problems,
+        history,
+        gaps,
+        opaque,
+        &options.accepted,
+        || {
+            format!(
+                "tracked files and commit identities use safe domains only{}",
+                scope(options.quick)
+            )
+        },
+    ))
 }
 
 /// `detail` without any private name, client name or personal address, so no finding repeats one.
