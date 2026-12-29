@@ -3,7 +3,7 @@
 User-visible changes to `public-ready`. Add a line under `Unreleased` in the commit that makes the change; a release
 renames that section to `## [<version>] - <date>`. Internal-only changes are not listed.
 
-## [Unreleased]
+## [Unreleased] (0.2.0)
 
 - History checks no longer read local saves under `refs/backup/`: they are never pushed, so they cannot fail a repo.
 - `kind: game` in the registry: `brand-kit`, `workflows`, `agent-integration` and `docs-site` have a rule of their own
