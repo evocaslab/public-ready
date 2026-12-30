@@ -165,3 +165,76 @@ fn an_origin_that_is_not_read_is_unknown() {
     assert_eq!(outcome.state, State::Unknown, "{outcome:?}");
     assert!(outcome.detail.contains("--offline"), "{outcome:?}");
 }
+
+#[test]
+fn an_empty_file_does_not_shift_a_later_findings_line_number() {
+    if no_gitleaks() {
+        return;
+    }
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    without_origin(&repo);
+    fs::write(repo.join("empty.txt"), "").expect("write");
+    let hash = |file: &str| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["hash-object", file])
+            .env_remove("GIT_DIR")
+            .output()
+            .expect("git runs");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    };
+    // `blobs` is scanned in blob-id order, so pick content that sorts after the empty blob (e69de...).
+    let empty_id = hash("empty.txt");
+    let mut chosen = false;
+    for n in 0..256 {
+        let text = format!("{} # {n}\n", key_line());
+        fs::write(repo.join("leak.txt"), &text).expect("write");
+        if hash("leak.txt") > empty_id {
+            chosen = true;
+            break;
+        }
+    }
+    assert!(chosen, "found a blob id after the empty blob");
+    git(&repo, &["add", "-A"], SAFE_IDENTITY);
+    git(&repo, &["commit", "-q", "-m", "add files"], SAFE_IDENTITY);
+    let outcome = check(&repo, &Options::default());
+    assert_eq!(outcome.state, State::Fail, "{outcome:?}");
+    assert!(outcome.detail.contains("leak.txt:1"), "{outcome:?}");
+    assert!(outcome.detail.contains("place line 1,"), "{outcome:?}");
+}
+
+#[test]
+fn a_key_across_a_chunk_border_in_a_commit_message_fails() {
+    if no_gitleaks() {
+        return;
+    }
+    let secret = format!("AKIA{}", "ABCDEFGHIJKLMNOP");
+    // A single key across gitleaks' stdin chunk border must fail, not count as silenced.
+    for at in [99_990, 102_390, 124_990, 127_990] {
+        let tmp = tempdir().expect("tempdir");
+        let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+        without_origin(&repo);
+        let mut message = "word ".repeat(at / 5);
+        message.push_str(&secret);
+        message.push(' ');
+        message.push_str(&"word ".repeat(10_000));
+        let msg_file = tmp.path().join("message.txt");
+        fs::write(&msg_file, &message).expect("write message");
+        git(
+            &repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "--cleanup=verbatim",
+                "-F",
+                msg_file.to_str().expect("utf-8 path"),
+            ],
+            SAFE_IDENTITY,
+        );
+        let outcome = check(&repo, &Options::default());
+        assert_eq!(outcome.state, State::Fail, "{at}: {outcome:?}");
+    }
+}

@@ -233,6 +233,7 @@ fn parse_entries(text: &str) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut current: Option<Entry> = None;
     let mut in_repos = false;
+    let mut list_indent: Option<usize> = None;
     let mut entry_indent: Option<usize> = None;
     let mut index = 0;
     while index < lines.len() {
@@ -246,17 +247,23 @@ fn parse_entries(text: &str) -> Vec<Entry> {
         if indent == 0 && !body.starts_with("- ") {
             entries.extend(current.take());
             in_repos = body == "repos:";
+            list_indent = None;
+            entry_indent = None;
             continue;
         }
         if !in_repos {
             continue;
         }
         let (key_indent, content) = if let Some(rest) = body.strip_prefix("- ") {
+            if *list_indent.get_or_insert(indent) != indent {
+                continue;
+            }
             entries.extend(current.take());
             current = Some(Entry::new());
             let content = rest.trim_start();
-            entry_indent = Some(indent + body.len() - content.len());
-            (indent + body.len() - content.len(), content)
+            let column = indent + body.len() - content.len();
+            entry_indent = Some(column);
+            (column, content)
         } else {
             (indent, body)
         };
@@ -660,6 +667,52 @@ fn fork_approval(slug: &str, remote: &dyn Remote) -> Result<bool, u16> {
         .ok_or(status)
 }
 
+/// What one GitHub setting endpoint answered.
+enum Setting {
+    On,
+    Off,
+    Unread(u16),
+}
+
+/// Branch protection or a ruleset on `branch`; an unreadable endpoint cannot prove both are off.
+fn check_protection(
+    slug: &str,
+    branch: &str,
+    remote: &dyn Remote,
+    missing: &mut Vec<&'static str>,
+    unread: &mut Vec<String>,
+) {
+    let protection = match remote
+        .gh_get(&format!("repos/{slug}/branches/{branch}/protection"))
+        .0
+    {
+        HTTP_OK => Setting::On,
+        404 => Setting::Off,
+        status => Setting::Unread(status),
+    };
+    let (rulesets_status, rulesets) = remote.gh_get(&format!("repos/{slug}/rulesets"));
+    let ruleset = match (rulesets_status, &rulesets) {
+        (HTTP_OK, Some(Value::Array(list))) if !list.is_empty() => Setting::On,
+        (HTTP_OK, Some(Value::Array(_))) | (404, _) => Setting::Off,
+        (status, _) => Setting::Unread(status),
+    };
+    match (protection, ruleset) {
+        (Setting::On, _) | (_, Setting::On) => {}
+        (Setting::Off, Setting::Off) => missing.push("branch protection or ruleset"),
+        (Setting::Unread(p), Setting::Unread(r)) => {
+            unread.push(format!(
+                "branch protection (status {p}) and rulesets (status {r}) not readable"
+            ));
+        }
+        (Setting::Unread(status), Setting::Off) => {
+            unread.push(format!("branch protection not readable (status {status})"));
+        }
+        (Setting::Off, Setting::Unread(status)) => {
+            unread.push(format!("rulesets not readable (status {status})"));
+        }
+    }
+}
+
 /// Secret scanning, push protection, Dependabot alerts, branch protection or ruleset, SHA pinning and (public repos)
 /// fork pull request approval on GitHub.
 pub fn github_settings(
@@ -687,6 +740,7 @@ pub fn github_settings(
         });
     };
     let mut missing: Vec<&str> = Vec::new();
+    let mut unread: Vec<String> = Vec::new();
     for (key, label) in [
         ("secret_scanning", "secret scanning"),
         ("secret_scanning_push_protection", "push protection"),
@@ -699,55 +753,60 @@ pub fn github_settings(
             missing.push(label);
         }
     }
-    let alerts = remote
+    match remote
         .gh_get(&format!("repos/{slug}/vulnerability-alerts"))
-        .0;
-    // A lab keeps old pins: its alerts are off on purpose.
-    if alerts == 404 && !is_lab(registry, Some(&slug))? {
-        missing.push("Dependabot alerts");
+        .0
+    {
+        204 => {}
+        404 => {
+            // A lab keeps old pins: its alerts are off on purpose.
+            if !is_lab(registry, Some(&slug))? {
+                missing.push("Dependabot alerts");
+            }
+        }
+        other => {
+            unread.push(format!("Dependabot alerts not readable (status {other})"));
+        }
     }
     let branch = info
         .get("default_branch")
         .and_then(Value::as_str)
         .unwrap_or("main");
-    let protected = remote
-        .gh_get(&format!("repos/{slug}/branches/{branch}/protection"))
-        .0;
-    let (_, rulesets) = remote.gh_get(&format!("repos/{slug}/rulesets"));
-    let has_ruleset = matches!(&rulesets, Some(Value::Array(list)) if !list.is_empty());
-    if protected != HTTP_OK && !has_ruleset {
-        missing.push("branch protection or ruleset");
-    }
+    check_protection(&slug, branch, remote, &mut missing, &mut unread);
     let (perms_status, perms) = remote.gh_get(&format!("repos/{slug}/actions/permissions"));
-    let perm = perms
+    if let Some(perm) = perms
         .as_ref()
         .filter(|_| perms_status == HTTP_OK)
-        .and_then(Value::as_object);
-    let actions = truthy(perm.and_then(|found| found.get("enabled")));
-    if actions && !truthy(perm.and_then(|found| found.get("sha_pinning_required"))) {
-        missing.push("SHA pinning for Actions");
-    }
-    let mut unread: Option<String> = None;
-    if !truthy(info.get("private")) {
-        if perm.is_none() {
-            unread = Some(format!(
-                "Actions permissions not readable (status {perms_status})"
-            ));
-        } else if actions {
-            match fork_approval(&slug, remote) {
-                Ok(true) => {}
-                Ok(false) => missing.push("fork approval for all external contributors"),
-                Err(status) => {
-                    unread = Some(format!("fork approval not readable (status {status})"));
+        .and_then(Value::as_object)
+    {
+        if truthy(perm.get("enabled")) {
+            if !truthy(perm.get("sha_pinning_required")) {
+                missing.push("SHA pinning for Actions");
+            }
+            if !truthy(info.get("private")) {
+                match fork_approval(&slug, remote) {
+                    Ok(true) => {}
+                    Ok(false) => missing.push("fork approval for all external contributors"),
+                    Err(status) => {
+                        unread.push(format!("fork approval not readable (status {status})"));
+                    }
                 }
             }
         }
+    } else {
+        unread.push(format!(
+            "Actions permissions not readable (status {perms_status})"
+        ));
     }
-    Ok(match (missing.is_empty(), unread) {
-        (true, None) => Outcome::ok(format!("{slug}: all settings on")),
-        (true, Some(why)) => Outcome::unknown(why),
-        (false, None) => Outcome::fail(format!("off: {}", missing.join(", "))),
-        (false, Some(why)) => Outcome::fail(format!("off: {}; {why}", missing.join(", "))),
+    Ok(match (missing.is_empty(), unread.is_empty()) {
+        (true, true) => Outcome::ok(format!("{slug}: all settings on")),
+        (true, false) => Outcome::unknown(unread.join("; ")),
+        (false, true) => Outcome::fail(format!("off: {}", missing.join(", "))),
+        (false, false) => Outcome::fail(format!(
+            "off: {}; {}",
+            missing.join(", "),
+            unread.join("; ")
+        )),
     })
 }
 
