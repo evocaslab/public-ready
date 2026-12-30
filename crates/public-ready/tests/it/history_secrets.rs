@@ -1,7 +1,9 @@
-//! `history-secrets` with the real gitleaks, when installed: what the checked repo configures is never a clean pass.
-//! Every key here is made up.
+//! `history-secrets` with the real gitleaks (required on CI, skipped locally when missing): what the checked repo
+//! configures is never a clean pass. Every key here is made up.
 
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -10,11 +12,10 @@ use public_ready::secrets::history_secrets_with;
 use public_ready::{Options, Outcome, State};
 use tempfile::{TempDir, tempdir};
 
-use crate::common::{GOOD, Origin, SAFE_IDENTITY, git, good_plus, make_repo, without_origin};
-
-fn no_gitleaks() -> bool {
-    Command::new("gitleaks").arg("version").output().is_err()
-}
+use crate::common::{
+    GOOD, Origin, SAFE_IDENTITY, git, good_plus, is_ci_value, make_repo, no_gitleaks,
+    no_gitleaks_with, without_origin,
+};
 
 fn check(repo: &Path, options: &Options) -> Outcome {
     history_secrets_with(repo, options, Path::new("gitleaks")).expect("the check runs")
@@ -275,4 +276,29 @@ fn a_path_allowlist_does_not_hide_findings_in_a_commit_message() {
             "{rule}: {outcome:?}"
         );
     }
+}
+
+#[test]
+#[should_panic(expected = "required on CI")]
+fn a_missing_gitleaks_fails_on_ci() {
+    let missing = Path::new("no-such-gitleaks-for-public-ready-tests");
+    assert!(!no_gitleaks_with(missing, true));
+}
+
+#[test]
+fn a_missing_gitleaks_skips_off_ci_and_a_working_one_runs_on_ci() {
+    let missing = Path::new("no-such-gitleaks-for-public-ready-tests");
+    assert!(no_gitleaks_with(missing, false));
+    let tmp = tempdir().expect("tempdir");
+    let fake = tmp.path().join("fake-gitleaks");
+    fs::write(&fake, "#!/bin/sh\nexit 0\n").expect("write tool");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+    assert!(!no_gitleaks_with(&fake, true));
+    for truthy in ["true", "TRUE", "1", "yes", " true "] {
+        assert!(is_ci_value(Some(OsStr::new(truthy))), "{truthy}");
+    }
+    for falsy in ["", "   ", "false", "FALSE", "0"] {
+        assert!(!is_ci_value(Some(OsStr::new(falsy))), "{falsy}");
+    }
+    assert!(!is_ci_value(None));
 }

@@ -4,7 +4,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::common::{GOOD, SAFE_IDENTITY, git, good_plus, make_repo, tailnet_host, without_origin};
+use crate::common::{
+    GOOD, SAFE_IDENTITY, git, good_plus, make_repo, no_gitleaks, tailnet_host, without_origin,
+};
 use public_ready::checks_files::{
     agent_entry, agent_integration, agents_disclosure, ai_disclosure, architecture_docs,
     backlog_files, brand_kit, dossier_with, names, package_names, readme_current_with, workflows,
@@ -718,14 +720,10 @@ fn history_secrets_without_the_tool_is_unknown() {
     assert_eq!(result.detail, "gitleaks is not installed");
 }
 
-/// The real gitleaks, when installed: a secret deleted from the tip is still in the history.
+/// The real gitleaks (required on CI): a secret deleted from the tip is still in the history.
 #[test]
 fn history_secret_fails_even_when_deleted_from_tip() {
-    if std::process::Command::new("gitleaks")
-        .arg("version")
-        .output()
-        .is_err()
-    {
+    if no_gitleaks() {
         return;
     }
     let tmp = tempdir().expect("tempdir");

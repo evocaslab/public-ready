@@ -1,5 +1,6 @@
 //! Throwaway git repos for the tests; every name, address and path in them is made up.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -119,4 +120,37 @@ impl Remote for Origin {
 /// `GOOD` plus `extra` files.
 pub fn good_plus<'a>(extra: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
     GOOD.iter().chain(extra.iter()).copied().collect()
+}
+
+/// Whether an environment value says this run is on CI (non-empty and not `0` or `false`).
+pub fn is_ci_value(value: Option<&OsStr>) -> bool {
+    let Some(text) = value.and_then(OsStr::to_str) else {
+        return false;
+    };
+    let text = text.trim();
+    !text.is_empty() && !text.eq_ignore_ascii_case("false") && text != "0"
+}
+
+/// Whether `program` is unavailable; panics on CI so gitleaks tests never pass without running.
+pub fn no_gitleaks_with(program: &Path, on_ci: bool) -> bool {
+    let installed = Command::new(program)
+        .arg("version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if installed {
+        return false;
+    }
+    let path = program.display();
+    assert!(
+        !on_ci,
+        "gitleaks ({path}) is required on CI; install it in the workflow"
+    );
+    true
+}
+
+/// Whether `gitleaks` is missing locally; fails the test on CI instead of returning early.
+pub fn no_gitleaks() -> bool {
+    let on_ci = is_ci_value(std::env::var_os("CI").as_deref())
+        || is_ci_value(std::env::var_os("GITHUB_ACTIONS").as_deref());
+    no_gitleaks_with(Path::new("gitleaks"), on_ci)
 }
