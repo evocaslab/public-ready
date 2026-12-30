@@ -7,16 +7,12 @@ use std::process::Command;
 
 use tempfile::{TempDir, tempdir};
 
-use crate::common::{GOOD, SAFE_IDENTITY, git, make_repo, without_origin};
+use crate::common::{GOOD, SAFE_IDENTITY, git, make_repo, no_gitleaks, without_origin};
 
 const CLIENT: &str = "zorg portal";
 
 fn key() -> String {
     format!("AKIA{}", "ABCDEFGHIJKLMNOP")
-}
-
-fn no_gitleaks() -> bool {
-    Command::new("gitleaks").arg("version").output().is_err()
 }
 
 fn repo() -> (TempDir, PathBuf) {
