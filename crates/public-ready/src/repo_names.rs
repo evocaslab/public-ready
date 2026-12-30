@@ -1,9 +1,9 @@
 //! A private repo's name in a line of text, as a whole name only.
 //!
 //! A GitHub owner or repo name is made of ASCII letters, digits, `-`, `_` and `.`, so `owner/widget` is not in
-//! `owner/widget-kit`. A real reference must never be missed, so the doubtful cases count: punctuation with no letter or
-//! digit behind it (`owner/widget.`, `_owner/widget_`), `..` (a commit range), the suffixes of a repo's own addresses
-//! and an escape or percent code right before the name (`\nowner/widget`, `%3Aowner/widget`).
+//! `owner/widget-kit`. A real reference must never be missed, so the doubtful cases count: any dot behind the name
+//! (`owner/widget.git`, `owner/widget.yaml`), `-` or `_` with no letter or digit behind it (`_owner/widget_`), `..`
+//! before it (a commit range) and an escape or percent code right before it (`\nowner/widget`, `%3Aowner/widget`).
 
 use std::collections::BTreeSet;
 use std::io;
@@ -11,10 +11,6 @@ use std::io;
 use regex::Regex;
 
 use crate::git::pattern;
-
-/// What may follow a repo's name in its own address. GitHub refuses a name that ends in `.git` or `.wiki`; `.atom` is
-/// its feed and `.svg` a badge.
-const SUFFIXES: [&str; 4] = [".git", ".wiki", ".atom", ".svg"];
 
 /// The compiled names.
 pub(crate) struct RepoNames {
@@ -77,10 +73,6 @@ fn is_punctuation(c: char) -> bool {
     matches!(c, '-' | '_' | '.')
 }
 
-fn starts_alphanumeric(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_alphanumeric())
-}
-
 /// Whether a name may start right after `before`.
 fn starts_name(before: &str) -> bool {
     let rest = before.trim_end_matches(is_punctuation);
@@ -109,14 +101,9 @@ fn ends_in_code(text: &str) -> bool {
         || code(b"\\u", 4)
 }
 
-/// Whether a name may end right before `after`.
+/// Whether a name may end right before `after`: a dot always ends it (`owner/widget.yaml` names the repo too).
 fn ends_name(after: &str) -> bool {
-    let mut rest = after;
-    while let Some(tail) = SUFFIXES.iter().find_map(|suffix| {
-        let (head, tail) = rest.split_at_checked(suffix.len())?;
-        (head.eq_ignore_ascii_case(suffix) && !starts_alphanumeric(tail)).then_some(tail)
-    }) {
-        rest = tail;
-    }
-    rest.starts_with("..") || !starts_alphanumeric(rest.trim_start_matches(is_punctuation))
+    !after
+        .trim_start_matches(['-', '_'])
+        .starts_with(|c: char| c.is_ascii_alphanumeric())
 }
