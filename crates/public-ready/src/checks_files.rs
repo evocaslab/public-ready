@@ -400,7 +400,7 @@ fn allowed_package_names(files: &[TrackedFile]) -> BTreeSet<String> {
         if let (Some(name), Some(reason)) = (name, reason)
             && !reason.trim().is_empty()
         {
-            names.insert(name.to_lowercase().replace('_', "-"));
+            names.insert(name.to_lowercase());
         }
     }
     names
@@ -454,7 +454,12 @@ pub fn package_names(repo: &Path) -> io::Result<Outcome> {
         if name.starts_with(wanted) {
             continue;
         }
-        if allowed.contains(&name.to_lowercase()) {
+        let exempted = if base == "pyproject.toml" {
+            allowed.iter().any(|entry| entry.replace('_', "-") == name)
+        } else {
+            allowed.contains(&name.to_lowercase())
+        };
+        if exempted {
             excepted += 1;
         } else {
             bad.push(format!("{} name `{found}` is not {wanted}*", file.name));

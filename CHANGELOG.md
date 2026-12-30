@@ -5,6 +5,12 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `github-settings`: an unreadable Dependabot alerts, branch protection or rulesets endpoint is now `unknown` instead of
+  `ok` or `fail` (a setting that is really off still fails).
+- Registry parser: a nested list inside a repo entry (such as `tags:` with `- cli`) no longer drops the keys after it.
+- `package-names`: an allowed Cargo or npm package name containing `_` is now accepted.
+- `history-secrets`: an empty file no longer shifts the line number of later findings, and text outside files is scanned
+  in overlapping pieces under the repo's settings too so a key across a chunk border is not reported as silenced.
 - `self-hosted`: a `runs-on` that takes our runner only while the repo is private passes (the exact line is in the
   README). A reusable workflow whose runner is an input without that test now fails (it was `unknown`).
 - History checks no longer read local saves under `refs/backup/`: they are never pushed, so they cannot fail a repo.

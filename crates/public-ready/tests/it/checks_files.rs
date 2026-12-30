@@ -560,6 +560,38 @@ fn package_names_allowed_file_exempts_listed_name_with_reason() {
 }
 
 #[test]
+fn package_names_allowed_file_matches_underscores_in_cargo_and_npm() {
+    let tmp = tempdir().expect("tempdir");
+    let files = good_plus(&[
+        ("Cargo.toml", "[package]\nname = \"my_tool\"\n"),
+        ("web/package.json", "{\"name\": \"web_tool\"}"),
+        ("py/pyproject.toml", "[project]\nname = \"Py_Tool\"\n"),
+        (
+            "allowed-names.toml",
+            "[[allowed]]\nname = \"my_tool\"\nreason = \"product name\"\n\n\
+             [[allowed]]\nname = \"web_tool\"\nreason = \"product name\"\n\n\
+             [[allowed]]\nname = \"py-tool\"\nreason = \"product name\"\n",
+        ),
+    ]);
+    let result = state_of(package_names(&make_repo(tmp.path(), &files, "demo-app")));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+
+    let mismatched = good_plus(&[
+        ("package.json", "{\"name\": \"other_tool\"}"),
+        (
+            "allowed-names.toml",
+            "[[allowed]]\nname = \"other-tool\"\nreason = \"different name\"\n",
+        ),
+    ]);
+    let result = state_of(package_names(&make_repo(
+        tmp.path(),
+        &mismatched,
+        "other-app",
+    )));
+    assert_eq!(result.state, State::Fail, "{}", result.detail);
+}
+
+#[test]
 fn package_names_unprefixed_fail() {
     let tmp = tempdir().expect("tempdir");
     let files = good_plus(&[

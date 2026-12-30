@@ -27,9 +27,7 @@ use sha2::{Digest, Sha256};
 use crate::accepted::Exact;
 use crate::checks::is_lock_file;
 use crate::git::{pattern, whole_history};
-use crate::scan::{
-    MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, read_git, texts,
-};
+use crate::scan::{MetaLine, Mirrored, Opaque, is_shallow, mirror_of, opaque_gap, read_git, texts};
 use crate::{Options, Outcome};
 
 /// gitleaks' own rules and nothing else.
@@ -65,11 +63,10 @@ enum Source<'a> {
     Patches(&'a Path),
     /// The files of this folder.
     Files(&'a Path),
-    /// This text.
-    Text(&'a str),
 }
 
 /// Why a run gave no answer; an I/O error ends the check as `unknown` too.
+#[derive(Debug)]
 enum Stop {
     Io(io::Error),
     Tool(Outcome),
@@ -161,9 +158,6 @@ impl Gitleaks<'_> {
             Source::Files(_) => {
                 command.arg("dir");
             }
-            Source::Text(text) => {
-                command.stdin(as_stdin(text)?).arg("stdin");
-            }
         }
         if let Err(error) = fs::remove_file(self.report())
             && error.kind() != io::ErrorKind::NotFound
@@ -193,9 +187,9 @@ impl Gitleaks<'_> {
                     .arg(self.repo);
             }
         }
-        if let Source::Patches(folder) | Source::Files(folder) = source {
-            command.arg(folder);
-        }
+        command.arg(match source {
+            Source::Patches(folder) | Source::Files(folder) => folder,
+        });
         let done = match command.output() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Err(Stop::Tool(Outcome::unknown("gitleaks is not installed")));
@@ -278,14 +272,14 @@ impl Gitleaks<'_> {
             .collect())
     }
 
-    /// Every text of the git directory `folder`: the findings in files, those outside files, and the text of the latter.
+    /// Every text of the git directory `folder`: the findings in files and the lines outside files.
     fn texts(
         &self,
         folder: &Path,
         seen: &mut Seen,
         opaque: &mut Opaque,
-    ) -> Result<(Vec<Finding>, Vec<Finding>, String), Stop> {
-        let mut batch = Batch::new(self)?;
+    ) -> Result<(Vec<Finding>, Vec<MetaLine>), Stop> {
+        let mut batch = Batch::new(self, Settings::Default)?;
         let read = texts(folder, &mut |id, places, text| {
             if seen.files.insert(id.to_owned()) {
                 batch.file(id, places, text)
@@ -298,10 +292,17 @@ impl Gitleaks<'_> {
         }
         let (lines, unread) = read?;
         opaque.extend(unread);
-        let in_files = batch.finish()?;
+        Ok((batch.finish()?, lines))
+    }
 
-        let mut batch = Batch::new(self)?;
-        let mut outside = String::new();
+    /// Findings in the metadata lines (messages, identities and names) under `settings`.
+    fn meta(
+        &self,
+        folder: &Path,
+        lines: &[MetaLine],
+        settings: Settings,
+    ) -> Result<Vec<Finding>, Stop> {
+        let mut batch = Batch::new(self, settings)?;
         // The lines of one message are one text: a key can span them.
         let whole = |line: &MetaLine| line.what.ends_with("message");
         for part in lines.chunk_by(|a, b| whole(a) && a.at == b.at && a.what == b.what) {
@@ -310,8 +311,6 @@ impl Gitleaks<'_> {
                 .iter()
                 .flat_map(|line| [line.text.as_str(), "\n"])
                 .collect();
-            outside.push_str(PART);
-            outside.push_str(&text);
             let paths = if first.what == "file name" {
                 vec![first.text.clone()]
             } else {
@@ -331,27 +330,30 @@ impl Gitleaks<'_> {
                 &text,
             )?;
         }
-        let mut elsewhere = batch.finish()?;
-        for finding in &mut elsewhere {
+        let mut found = batch.finish()?;
+        for finding in &mut found {
             if let Some(id) = full_id(folder, &finding.exact.object) {
                 finding.exact.object = id;
             }
         }
-        Ok((in_files, elsewhere, outside))
+        Ok(found)
     }
 
     /// Everything found in the git directory `folder`; `seen` is what was already read.
     fn history(&self, folder: &Path, seen: &mut Seen, opaque: &mut Opaque) -> Result<Found, Stop> {
-        let (mut in_files, elsewhere, outside) = self.texts(folder, seen, opaque)?;
+        let (mut in_files, lines) = self.texts(folder, seen, opaque)?;
+        let elsewhere = self.meta(folder, &lines, Settings::Default)?;
         let default = self.patches(folder, Settings::Default)?;
         let mut found = Found::default();
         // The same two readings with the repo's settings: what is gone there is what they hide.
         let mut own = None;
         if self.own_rules().is_some() || !default.is_empty() || !elsewhere.is_empty() {
             let patches = self.patches(folder, Settings::Repo);
-            match patches
-                .and_then(|found| Ok((found, self.find(&Source::Text(&outside), Settings::Repo)?)))
-            {
+            let both = patches.and_then(|patches| {
+                let said = self.meta(folder, &lines, Settings::Repo)?;
+                Ok((patches, said))
+            });
+            match both {
                 Ok(both) => own = Some(both),
                 Err(Stop::RepoConfig) => found.bad_config = true,
                 Err(stop) => return Err(stop),
@@ -365,11 +367,12 @@ impl Gitleaks<'_> {
                 .into_iter()
                 .filter(|one| !seen.values.contains(&value_of(one))),
         );
-        let secret_names: BTreeSet<String> = elsewhere
+        let mut secret_names: BTreeSet<String> = elsewhere
             .iter()
             .flat_map(|finding| finding.paths.clone())
             .collect();
         if let Some((patches, said)) = own {
+            secret_names.extend(said.iter().flat_map(|finding| finding.paths.clone()));
             let by_repo = by_path(&patches);
             let hidden: BTreeSet<_> = by_default.difference(&by_repo).cloned().collect();
             for finding in in_files {
@@ -379,26 +382,19 @@ impl Gitleaks<'_> {
                     .any(|path| hidden.contains(&(path.clone(), finding.exact.finding.clone())));
                 found.add(finding, gone);
             }
+            let kept: BTreeSet<_> = said.iter().map(value_of).collect();
+            let mut default_elsewhere = BTreeSet::new();
             for finding in elsewhere {
-                let gone = !said.iter().any(|raw| raw.rule == finding.exact.finding);
+                let value = value_of(&finding);
+                let gone = !kept.contains(&value);
+                default_elsewhere.insert(value);
                 found.add(finding, gone);
             }
             // Rules the repo adds.
-            let known: BTreeSet<String> = found
-                .loud
-                .iter()
-                .map(|one| one.exact.finding.clone())
-                .collect();
-            for raw in said {
-                if !known.contains(&raw.rule) {
-                    let place = "a message, identity or name".to_owned();
-                    found.loud.push(Finding {
-                        exact: raw.nowhere(),
-                        place,
-                        paths: Vec::new(),
-                    });
-                }
-            }
+            found.loud.extend(
+                said.into_iter()
+                    .filter(|one| !default_elsewhere.contains(&value_of(one))),
+            );
             found.loud.extend(
                 patches
                     .into_iter()
@@ -533,6 +529,7 @@ fn cut(text: &str) -> (&str, usize) {
 /// Texts written to files that gitleaks scans together.
 struct Batch<'a> {
     gitleaks: &'a Gitleaks<'a>,
+    settings: Settings,
     folder: tempfile::TempDir,
     /// The checksums of a lock file, which look like keys.
     checksum: Regex,
@@ -548,9 +545,10 @@ struct Batch<'a> {
 }
 
 impl<'a> Batch<'a> {
-    fn new(gitleaks: &'a Gitleaks<'a>) -> io::Result<Self> {
+    fn new(gitleaks: &'a Gitleaks<'a>, settings: Settings) -> io::Result<Self> {
         Ok(Self {
             gitleaks,
+            settings,
             folder: tempfile::tempdir()?,
             checksum: pattern(
                 r#"(?:\bsha(?:1|256|384|512)-|\bh1:)[A-Za-z0-9+/]{27,86}={0,2}|(?:"|\bsha256:)[0-9a-f]{64}\b"#,
@@ -625,10 +623,11 @@ impl<'a> Batch<'a> {
         entry.before = self.lines;
         self.entries.push(entry);
         self.text.push_str(piece);
+        self.lines += piece.matches('\n').count();
         if !piece.ends_with('\n') {
             self.text.push('\n');
+            self.lines += 1;
         }
-        self.lines += piece.lines().count();
         Ok(())
     }
 
@@ -645,7 +644,7 @@ impl<'a> Batch<'a> {
     /// Scan the files written, then drop them.
     fn scan(&mut self) -> Result<(), Stop> {
         let source = Source::Files(self.folder.path());
-        for raw in self.gitleaks.find(&source, Settings::Default)? {
+        for raw in self.gitleaks.find(&source, self.settings)? {
             let entry = Path::new(&raw.file)
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<usize>().ok())
@@ -800,4 +799,33 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
     } else {
         Outcome::unknown(notes.join("; "))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Batch, Entry, Gitleaks, Path, Place, Settings};
+
+    #[test]
+    fn empty_piece_counts_the_line_it_writes() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        let gitleaks = Gitleaks {
+            program: Path::new("gitleaks"),
+            repo: folder.path(),
+            folder: tempfile::tempdir().expect("tempdir"),
+        };
+        let mut batch = Batch::new(&gitleaks, Settings::Default).expect("batch");
+        let entry = |name: &str| Entry {
+            before: 0,
+            skipped: 0,
+            object: name.to_owned(),
+            place: name.to_owned(),
+            within: Place::File,
+            paths: vec![name.to_owned()],
+        };
+        batch.put(entry("empty.txt"), "").expect("put empty");
+        batch.put(entry("next.txt"), "a\nb").expect("put next");
+        assert_eq!(batch.lines, batch.text.matches('\n').count());
+        // Line 1: PART, line 2: blank line for empty.txt, line 3: PART, line 4: "a".
+        assert_eq!(batch.entries[1].before, 3);
+    }
 }

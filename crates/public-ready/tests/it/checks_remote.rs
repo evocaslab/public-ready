@@ -282,6 +282,28 @@ fn registry_parser_reads_scalars_quotes_and_block_text() {
 }
 
 #[test]
+fn registry_parser_keeps_keys_after_a_nested_list() {
+    let tmp = tempdir().expect("tempdir");
+    let text = "repos:\n  - url: https://github.com/acme/one.git\n    tags:\n      - cli\n      - rust\n    description: A CLI tool.\n    vulnerable-by-design: planted bugs\n  - url: https://github.com/acme/two.git\n    tags:\n    - web\n    description: Second repo.\n";
+    let reg = registry(tmp.path(), "p.yaml", text);
+    let entries = registry_entries(&reg.join("shared")).expect("reads");
+    let slugs: Vec<&str> = entries.iter().map(|(slug, _)| slug.as_str()).collect();
+    assert_eq!(slugs, ["acme/one", "acme/two"]);
+    assert_eq!(
+        entries[0].1.get("description").map(String::as_str),
+        Some("A CLI tool.")
+    );
+    assert_eq!(
+        entries[0].1.get("vulnerable-by-design").map(String::as_str),
+        Some("planted bugs")
+    );
+    assert_eq!(
+        entries[1].1.get("description").map(String::as_str),
+        Some("Second repo.")
+    );
+}
+
+#[test]
 fn registry_plan_checks_entry_description_and_license() {
     let tmp = tempdir().expect("tempdir");
     let reg = registry(
@@ -527,6 +549,75 @@ fn github_settings_unreadable_is_unknown() {
     assert_eq!(
         github_settings(&repo, None, &hidden).expect("runs").state,
         State::Unknown
+    );
+}
+
+#[test]
+fn github_settings_unread_alerts_protection_or_rulesets_are_unknown() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    for status in [403, 0] {
+        let fake = Fake::new(
+            enabled(),
+            statuses(vec![
+                ("vulnerability-alerts", (status, None)),
+                ("branches/main/protection", (200, Some(json!({})))),
+                ("actions/permissions", pinned()),
+                (FORK_APPROVAL, approval("all_external_contributors")),
+            ]),
+        );
+        let found = github_settings(&repo, None, &fake).expect("runs");
+        assert_eq!(found.state, State::Unknown, "{status}: {}", found.detail);
+        assert!(
+            found.detail.contains("Dependabot alerts"),
+            "{}",
+            found.detail
+        );
+    }
+
+    for (protection, rulesets, expected) in [
+        ((403, None), (403, None), "branch protection"),
+        ((0, None), (0, None), "branch protection"),
+        ((404, None), (403, None), "rulesets"),
+        ((403, None), (200, Some(json!([]))), "branch protection"),
+    ] {
+        let fake = Fake::new(
+            enabled(),
+            statuses(vec![
+                ("vulnerability-alerts", (204, None)),
+                ("branches/main/protection", protection),
+                ("rulesets", rulesets),
+                ("actions/permissions", pinned()),
+                (FORK_APPROVAL, approval("all_external_contributors")),
+            ]),
+        );
+        let found = github_settings(&repo, None, &fake).expect("runs");
+        assert_eq!(found.state, State::Unknown, "{}", found.detail);
+        assert!(found.detail.contains(expected), "{}", found.detail);
+    }
+
+    // A setting that is really off still wins over an unreadable one.
+    let off_and_unread = Fake::new(
+        enabled(),
+        statuses(vec![
+            ("vulnerability-alerts", (404, None)),
+            ("branches/main/protection", (403, None)),
+            ("rulesets", (403, None)),
+            ("actions/permissions", pinned()),
+            (FORK_APPROVAL, approval("all_external_contributors")),
+        ]),
+    );
+    let found = github_settings(&repo, None, &off_and_unread).expect("runs");
+    assert_eq!(found.state, State::Fail, "{}", found.detail);
+    assert!(
+        found.detail.contains("Dependabot alerts"),
+        "{}",
+        found.detail
+    );
+    assert!(
+        found.detail.contains("branch protection"),
+        "{}",
+        found.detail
     );
 }
 
