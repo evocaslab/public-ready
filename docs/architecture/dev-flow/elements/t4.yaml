@@ -3,4 +3,4 @@ kind: component
 name: "T4 nightly"
 tags: [tier]
 lane: Nightly
-description: ".github/workflows/nightly.yml, daily on main (GitHub-hosted): `just q-check` (with `cargo deny check` against current advisories) and `just q-secrets` (whole history). Findings become backlog items."
+description: ".github/workflows/nightly.yml, daily on main (GitHub-hosted): installs a pinned gitleaks and runs `just q-check` (with `cargo deny check` against current advisories) and `just q-secrets` (whole history). Findings become backlog items."
