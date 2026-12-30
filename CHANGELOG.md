@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `self-hosted`: a `runs-on` that takes our runner only while the repo is private passes (the exact line is in the
+  README). A reusable workflow whose runner is an input without that test now fails (it was `unknown`).
 - History checks no longer read local saves under `refs/backup/`: they are never pushed, so they cannot fail a repo.
 - `kind: game` in the registry: `brand-kit`, `workflows`, `agent-integration` and `docs-site` have a rule of their own
   for small browser games (README, Checks). Other kinds and repos without a registry entry are judged as before.

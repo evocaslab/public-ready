@@ -113,10 +113,17 @@ fn parse(text: &str) -> Option<Node> {
     }
 }
 
+/// The one expression that may name our runner: taken only while the repo is private, a hosted label otherwise.
+/// Captures the source of the runner (twice: it has no back-references) and the fallback label.
+const PRIVATE_ONLY: &str = r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*&&\s*fromJSON\(\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*\)\s*\|\|\s*'([^']*)'\s*\}\}$";
+
 /// What one job's `runs-on` was found to be.
 struct Judge<'a> {
     hosted: Regex,
     matrix: Regex,
+    private_only: Regex,
+    /// The workflow can be called by another one, so its `inputs` come from a caller.
+    reusable: bool,
     file: &'a str,
     bad: BTreeSet<String>,
     unsure: BTreeSet<String>,
@@ -155,10 +162,15 @@ impl Judge<'_> {
     fn label(&mut self, label: &str, line: usize, job: &Node, from_matrix: bool) {
         let label = label.trim();
         let lower = label.to_lowercase();
+        if self.runs_ours_only_while_private(label) {
+            return;
+        }
         if lower.contains("self-hosted") {
             self.bad(line, "self-hosted");
         } else if lower.contains("vars.runner") {
             self.bad(line, "the RUNNER variable");
+        } else if self.reusable && lower.contains("inputs.") {
+            self.bad(line, "a runner from a caller, without the private test");
         } else if label.contains("${{") {
             let key = self
                 .matrix
@@ -176,6 +188,27 @@ impl Judge<'_> {
             self.bad(line, "not a GitHub-hosted label");
         }
     }
+
+    /// The standard line: once the repo is public, only the hosted fallback is left of it.
+    fn runs_ours_only_while_private(&self, label: &str) -> bool {
+        self.private_only.captures(label).is_some_and(|found| {
+            let [tested, read, fallback] =
+                [1, 2, 3].map(|group| found.get(group).map(|m| m.as_str()));
+            tested == read
+                && fallback.is_some_and(|name| self.hosted.is_match(&name.to_lowercase()))
+        })
+    }
+}
+
+/// Whether `on:` names `workflow_call`, as a word, a list item or a key.
+fn is_reusable(root: &Node) -> bool {
+    let called =
+        |node: &Node| matches!(&node.value, Value::Scalar(name) if name == "workflow_call");
+    root.get("on").is_some_and(|on| match &on.value {
+        Value::Scalar(_) => called(on),
+        Value::Seq(items) => items.iter().any(called),
+        Value::Map(_) => on.get("workflow_call").is_some(),
+    })
 }
 
 /// Every value `matrix.<key>` can take: the list under `key` and the `include` entries.
@@ -195,10 +228,12 @@ fn matrix_values<'a>(job: &'a Node, key: &str) -> Vec<&'a Node> {
     values
 }
 
-/// No workflow targets a self-hosted runner.
+/// No workflow can target a self-hosted runner once the repo is public.
 ///
-/// Also the `vars.RUNNER` indirection private repos use (`runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`): an org
-/// or repo variable set to a self-hosted label would send a public repo's pull requests to our machine.
+/// The `vars.RUNNER` indirection (`runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`) fails: an org or repo variable set
+/// to a self-hosted label would send a public repo's pull requests to our machine. The standard line
+/// `${{ github.event.repository.private && vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}` (or the same
+/// with an `inputs.<name>` of a reusable workflow) passes: its private test is false in a public repo.
 pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
     let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
     let (files, unread) = tracked_read(repo)?;
@@ -210,6 +245,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
         r"^(ubuntu|windows|macos)-(latest|slim|[0-9]{1,4}(\.[0-9]{2})?)(-(arm|arm64|intel|large|xlarge|vs[0-9]{4}))*$",
     )?;
     let matrix = pattern(r"^\$\{\{\s*matrix\.([A-Za-z_][\w-]*)\s*\}\}$")?;
+    let private_only = pattern(PRIVATE_ONLY)?;
     // A YAML list item only: a flag such as `--deny-self-hosted-runners` is not a runner.
     let listed = pattern(r#"(?i)^\s*-\s+["']?self-hosted\b"#)?;
     let mut bad: BTreeSet<String> = lines_matching(&flows, &listed)
@@ -229,6 +265,8 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
         let mut judge = Judge {
             hosted: hosted.clone(),
             matrix: matrix.clone(),
+            private_only: private_only.clone(),
+            reusable: is_reusable(&root),
             file: &file.name,
             bad: BTreeSet::new(),
             unsure: BTreeSet::new(),

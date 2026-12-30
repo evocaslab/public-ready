@@ -310,6 +310,67 @@ fn runner_variable_indirection_fails() {
     assert_eq!(self_hosted(&repo).expect("runs").state, State::Fail);
 }
 
+/// The state of `self-hosted` for one workflow text.
+fn runner_state(flow: &str) -> State {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/ci.yml", flow)]),
+        "demo-app",
+    );
+    self_hosted(&repo).expect("runs").state
+}
+
+fn job_on(line: &str) -> String {
+    format!("on: push\njobs:\n  a:\n    runs-on: {line}\n")
+}
+
+fn called_job_on(line: &str) -> String {
+    format!("on:\n  workflow_call:\njobs:\n  a:\n    runs-on: {line}\n")
+}
+
+#[test]
+fn the_private_only_runner_line_passes() {
+    let line = "${{ github.event.repository.private && vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}";
+    assert_eq!(runner_state(&job_on(line)), State::Ok);
+}
+
+#[test]
+fn a_reusable_workflow_with_the_private_test_on_its_input_passes() {
+    let line = "${{ github.event.repository.private && inputs.runner && fromJSON(inputs.runner) || 'ubuntu-24.04' }}";
+    assert_eq!(runner_state(&called_job_on(line)), State::Ok);
+}
+
+#[test]
+fn a_literal_runner_label_fails() {
+    assert_eq!(runner_state(&job_on("hq-ci")), State::Fail);
+}
+
+#[test]
+fn a_runner_line_without_the_private_test_fails() {
+    let line = "${{ vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}";
+    assert_eq!(runner_state(&job_on(line)), State::Fail);
+}
+
+#[test]
+fn a_private_test_joined_with_or_fails() {
+    let line = "${{ (github.event.repository.private || vars.RUNNER) && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}";
+    assert_eq!(runner_state(&job_on(line)), State::Fail);
+}
+
+#[test]
+fn a_private_only_line_with_an_own_fallback_fails() {
+    let line = "${{ github.event.repository.private && vars.RUNNER && fromJSON(vars.RUNNER) || 'gpu-box' }}";
+    assert_eq!(runner_state(&job_on(line)), State::Fail);
+}
+
+#[test]
+fn a_reusable_workflow_taking_the_runner_without_the_test_fails() {
+    for line in ["${{ inputs.runner }}", "${{ fromJSON(inputs.runner) }}"] {
+        assert_eq!(runner_state(&called_job_on(line)), State::Fail, "{line}");
+    }
+}
+
 #[test]
 fn self_hosted_in_a_label_list_fails() {
     let tmp = tempdir().expect("tempdir");
