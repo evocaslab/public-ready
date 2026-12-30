@@ -119,8 +119,8 @@ fn one_private_name_may_start_another() {
 
 #[test]
 fn a_match_that_fails_does_not_hide_one_that_starts_inside_it() {
-    assert_each(&["go-go"], &["ago-go-go", "x go-go y"], State::Fail);
-    assert_each(&["go-go"], &["ago-gone", "go-gopher"], State::Ok);
+    assert_each(&["go/go"], &["ago/go/go", "x go/go y"], State::Fail);
+    assert_each(&["go/go"], &["ago/go-go", "go/gopher"], State::Ok);
 }
 
 #[test]
