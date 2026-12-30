@@ -195,6 +195,10 @@ repo's own name. The file stays on your
 machine: this repo never holds a real list. Without the flag, or with an empty list, a clean `private-paths` is
 `unknown`: nothing was looked for.
 
+A name counts only as a whole name: `owner/widget` is not found in `owner/widget-kit` or `not-owner/widget`. It still
+counts with punctuation behind it (`owner/widget.`, `_owner/widget_`, `..`), with `.git`, `.wiki`, `.atom` or `.svg`,
+in a URL, and right after an escape or percent code (`\n`, `%3A`).
+
 `--client-names FILE` has the same format, one client name per line (a repo name or a display name; `-`, `_`, a space and nothing between words are the same). `client-names` reports the commit and file, never the name.
 
 ## Accepted findings

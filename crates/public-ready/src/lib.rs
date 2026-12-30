@@ -27,6 +27,7 @@ pub mod git;
 pub mod identity_leak;
 pub mod ommascore;
 pub mod private_names;
+mod repo_names;
 pub mod runners;
 pub mod scan;
 pub mod secrets;

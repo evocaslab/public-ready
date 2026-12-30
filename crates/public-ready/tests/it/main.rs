@@ -32,3 +32,5 @@ mod history_secrets;
 mod ommascore;
 #[cfg(test)]
 mod private_names;
+#[cfg(test)]
+mod repo_name_match;
