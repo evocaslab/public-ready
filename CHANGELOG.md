@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `history-secrets`: a repo's `.gitleaks.toml` path allowlist can no longer hide custom-rule findings or silence
+  default-rule findings in commit messages, identities or names.
 - `github-settings`: an unreadable Dependabot alerts, branch protection or rulesets endpoint is now `unknown` instead of
   `ok` or `fail` (a setting that is really off still fails).
 - Registry parser: a nested list inside a repo entry (such as `tags:` with `- cli`) no longer drops the keys after it.

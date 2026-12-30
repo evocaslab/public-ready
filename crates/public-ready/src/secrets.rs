@@ -12,7 +12,8 @@
 //! does not load exits 1, so a finding gets an exit code of its own. Any
 //! warning of git ends `gitleaks git` early with exit 0 and an `ERR` line. `gitleaks dir` and `stdin` read a file in parts
 //! of 100 to 125 KB and miss a key that lies across a border, so each file it gets is smaller, and longer texts are cut
-//! into pieces that overlap.
+//! into pieces that overlap. Under the repo's settings, messages, identities and names go through `gitleaks stdin` so
+//! its path allowlists cannot match a temporary file.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -27,7 +28,9 @@ use sha2::{Digest, Sha256};
 use crate::accepted::Exact;
 use crate::checks::is_lock_file;
 use crate::git::{pattern, whole_history};
-use crate::scan::{MetaLine, Mirrored, Opaque, is_shallow, mirror_of, opaque_gap, read_git, texts};
+use crate::scan::{
+    MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, read_git, texts,
+};
 use crate::{Options, Outcome};
 
 /// gitleaks' own rules and nothing else.
@@ -63,6 +66,8 @@ enum Source<'a> {
     Patches(&'a Path),
     /// The files of this folder.
     Files(&'a Path),
+    /// Text on standard input, with no file path.
+    Stdin(&'a str),
 }
 
 /// Why a run gave no answer; an I/O error ends the check as `unknown` too.
@@ -158,6 +163,9 @@ impl Gitleaks<'_> {
             Source::Files(_) => {
                 command.arg("dir");
             }
+            Source::Stdin(text) => {
+                command.arg("stdin").stdin(as_stdin(text)?);
+            }
         }
         if let Err(error) = fs::remove_file(self.report())
             && error.kind() != io::ErrorKind::NotFound
@@ -187,9 +195,9 @@ impl Gitleaks<'_> {
                     .arg(self.repo);
             }
         }
-        command.arg(match source {
-            Source::Patches(folder) | Source::Files(folder) => folder,
-        });
+        if let Source::Patches(folder) | Source::Files(folder) = source {
+            command.arg(folder);
+        }
         let done = match command.output() {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 return Err(Stop::Tool(Outcome::unknown("gitleaks is not installed")));
@@ -526,7 +534,40 @@ fn cut(text: &str) -> (&str, usize) {
     (text.get(..end).unwrap_or(text), next)
 }
 
-/// Texts written to files that gitleaks scans together.
+fn entry_at(entries: &[Entry], line: usize) -> Option<&Entry> {
+    let after = entries.partition_point(|entry| entry.before < line);
+    entries.get(after.checked_sub(1)?)
+}
+
+fn finding(entry: Option<&Entry>, raw: Raw) -> Finding {
+    match entry {
+        Some(entry) => {
+            let line = entry.skipped + raw.line - entry.before;
+            let (place, within) = match &entry.within {
+                Place::File => (format!("{}:{line}", entry.place), format!("line {line}")),
+                Place::Message(what) => (entry.place.clone(), format!("{what} line {line}")),
+                Place::Name(name) => (entry.place.clone(), name.clone()),
+            };
+            Finding {
+                exact: Exact {
+                    object: entry.object.clone(),
+                    finding: raw.rule,
+                    place: within,
+                    fingerprint: raw.fingerprint,
+                },
+                place,
+                paths: entry.paths.clone(),
+            }
+        }
+        None => Finding {
+            place: raw.file.clone(),
+            exact: raw.nowhere(),
+            paths: Vec::new(),
+        },
+    }
+}
+
+/// Texts cut into pieces that gitleaks scans together (as files, or on stdin under the repo's settings).
 struct Batch<'a> {
     gitleaks: &'a Gitleaks<'a>,
     settings: Settings,
@@ -613,7 +654,7 @@ impl<'a> Batch<'a> {
     /// One piece of a text, never across two files.
     fn put(&mut self, mut entry: Entry, piece: &str) -> Result<(), Stop> {
         if self.text.len() + piece.len() > FILE_SIZE {
-            self.write()?;
+            self.flush()?;
         }
         if self.size >= BATCH_SIZE {
             self.scan()?;
@@ -631,7 +672,24 @@ impl<'a> Batch<'a> {
         Ok(())
     }
 
-    fn write(&mut self) -> io::Result<()> {
+    /// Write the current chunk to disk, or scan it on stdin when the repo's settings are active.
+    ///
+    /// Under `Settings::Repo`, scanning a temp file would let the repo's `[allowlist] paths` match
+    /// the temp folder or file name and hide findings in messages, identities or names.
+    fn flush(&mut self) -> Result<(), Stop> {
+        if self.settings == Settings::Repo {
+            if !self.entries.is_empty() {
+                let source = Source::Stdin(&self.text);
+                for raw in self.gitleaks.find(&source, self.settings)? {
+                    let entry = entry_at(&self.entries, raw.line);
+                    self.found.push(finding(entry, raw));
+                }
+            }
+            self.text.clear();
+            self.lines = 0;
+            self.entries.clear();
+            return Ok(());
+        }
         let name = self.files.len().to_string();
         fs::write(self.folder.path().join(name), &self.text)?;
         self.size += self.text.len();
@@ -643,43 +701,17 @@ impl<'a> Batch<'a> {
 
     /// Scan the files written, then drop them.
     fn scan(&mut self) -> Result<(), Stop> {
+        if self.files.is_empty() {
+            return Ok(());
+        }
         let source = Source::Files(self.folder.path());
         for raw in self.gitleaks.find(&source, self.settings)? {
             let entry = Path::new(&raw.file)
                 .file_name()
                 .and_then(|name| name.to_str()?.parse::<usize>().ok())
                 .and_then(|index| self.files.get(index))
-                .and_then(|entries| {
-                    let after = entries.partition_point(|entry| entry.before < raw.line);
-                    entries.get(after.checked_sub(1)?)
-                });
-            self.found.push(match entry {
-                Some(entry) => {
-                    let line = entry.skipped + raw.line - entry.before;
-                    let (place, within) = match &entry.within {
-                        Place::File => (format!("{}:{line}", entry.place), format!("line {line}")),
-                        Place::Message(what) => {
-                            (entry.place.clone(), format!("{what} line {line}"))
-                        }
-                        Place::Name(name) => (entry.place.clone(), name.clone()),
-                    };
-                    Finding {
-                        exact: Exact {
-                            object: entry.object.clone(),
-                            finding: raw.rule,
-                            place: within,
-                            fingerprint: raw.fingerprint,
-                        },
-                        place,
-                        paths: entry.paths.clone(),
-                    }
-                }
-                None => Finding {
-                    place: raw.file.clone(),
-                    exact: raw.nowhere(),
-                    paths: Vec::new(),
-                },
-            });
+                .and_then(|entries| entry_at(entries, raw.line));
+            self.found.push(finding(entry, raw));
         }
         for index in 0..self.files.len() {
             fs::remove_file(self.folder.path().join(index.to_string()))?;
@@ -691,7 +723,7 @@ impl<'a> Batch<'a> {
 
     /// Scan what is left; every finding of this batch.
     fn finish(mut self) -> Result<Vec<Finding>, Stop> {
-        self.write()?;
+        self.flush()?;
         self.scan()?;
         Ok(self.found)
     }

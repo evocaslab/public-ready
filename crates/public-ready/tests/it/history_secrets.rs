@@ -238,3 +238,41 @@ fn a_key_across_a_chunk_border_in_a_commit_message_fails() {
         assert_eq!(outcome.state, State::Fail, "{at}: {outcome:?}");
     }
 }
+
+#[test]
+fn a_path_allowlist_does_not_hide_findings_in_a_commit_message() {
+    if no_gitleaks() {
+        return;
+    }
+    let config = concat!(
+        "[extend]\n",
+        "useDefault = true\n",
+        "[[allowlists]]\n",
+        "paths = ['''(^|/)\\.''', '''tmp''', '''[0-9]+''']\n",
+        "[[rules]]\n",
+        "id = \"own\"\n",
+        "regex = '''own-[0-9]{4}'''\n",
+    );
+    let default_secret = key_line();
+    for (message, rule) in [
+        ("note own-1234", "own"),
+        (default_secret.as_str(), "aws-access-token"),
+    ] {
+        let tmp = tempdir().expect("tempdir");
+        let files = good_plus(&[(".gitleaks.toml", config)]);
+        let repo = make_repo(tmp.path(), &files, "demo-app");
+        without_origin(&repo);
+        git(
+            &repo,
+            &["commit", "-q", "--allow-empty", "-m", message],
+            SAFE_IDENTITY,
+        );
+        let outcome = check(&repo, &Options::default());
+        assert_eq!(outcome.state, State::Fail, "{rule}: {outcome:?}");
+        assert!(outcome.detail.contains(rule), "{rule}: {outcome:?}");
+        assert!(
+            outcome.detail.contains("commit message"),
+            "{rule}: {outcome:?}"
+        );
+    }
+}
