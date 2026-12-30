@@ -28,6 +28,7 @@ All paths are under `crates/public-ready/src/`.
 | `agent.rs` | the `check --json` report and the `agent-help` text |
 | `ommascore.rs` | `check --format ommascore`: the rows as `check-result/1` records and the `strict@1` verdict |
 | `checks.rs` | private paths, e-mails, licence and README |
+| `repo_names.rs` | a private repo's name in a line, as a whole name only |
 | `scan.rs` | what is read: tracked files, the whole history, `origin`'s mirror; what was not read |
 | `secrets.rs` | `history-secrets`: gitleaks over every text and name `scan.rs` reads, without the repo's own settings |
 | `accepted.rs` | the `--accepted` list: findings a person accepted, by exact object |

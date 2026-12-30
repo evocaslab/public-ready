@@ -11,6 +11,7 @@ use std::path::Path;
 use regex::Regex;
 
 use crate::git::{base_name, identity_domains, pattern, slug_of};
+use crate::repo_names::RepoNames;
 use crate::scan::{self, Spot, judged, opaque_of, tracked_read};
 use crate::{Options, Outcome};
 
@@ -65,29 +66,18 @@ pub(crate) fn shown(hits: &[String]) -> String {
 struct PathRules {
     folder: Regex,
     home: Regex,
-    names: Option<Regex>,
+    names: Option<RepoNames>,
 }
 
 impl PathRules {
     fn new(private_names: &[String]) -> io::Result<Self> {
-        let names: BTreeSet<String> = private_names
-            .iter()
-            .map(|name| regex::escape(&name.to_lowercase()))
-            .filter(|name| !name.is_empty())
-            .collect();
-        let names = if names.is_empty() {
-            None
-        } else {
-            let any: Vec<String> = names.into_iter().collect();
-            Some(pattern(&format!("(?i){}", any.join("|")))?)
-        };
         Ok(Self {
             // `[/]` keeps this source line from matching its own pattern.
             folder: pattern(r"registry[/]private")?,
             home: pattern(
                 r"(?:/home/[a-z][\w.-]*/|/Users/[A-Za-z][\w.-]*/|[A-Z]:\\Users\\[A-Za-z])",
             )?,
-            names,
+            names: RepoNames::new(private_names)?,
         })
     }
 
@@ -102,7 +92,7 @@ impl PathRules {
         if self
             .names
             .as_ref()
-            .is_some_and(|names| names.is_match(line))
+            .is_some_and(|names| names.found_in(line))
         {
             found.push("private repo name");
         }
