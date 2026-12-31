@@ -29,7 +29,8 @@ use crate::accepted::Exact;
 use crate::checks::is_lock_file;
 use crate::git::{pattern, whole_history};
 use crate::scan::{
-    MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, read_git, texts,
+    MetaLine, Mirrored, Opaque, as_stdin, is_shallow, mirror_of, opaque_gap, opaque_of, read_git,
+    texts, tracked_read,
 };
 use crate::{Options, Outcome};
 
@@ -461,6 +462,15 @@ impl Found {
             self.loud.push(finding);
         }
     }
+
+    /// What an entry of the accepted list can name here, silenced findings included.
+    fn exact(&self) -> BTreeSet<Exact> {
+        self.loud
+            .iter()
+            .chain(&self.silenced)
+            .map(|finding| finding.exact.clone())
+            .collect()
+    }
 }
 
 /// Every path and rule of `found`.
@@ -781,6 +791,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
     )?;
     let own = PathBuf::from(own.trim_end_matches('\n'));
     let mut found = gitleaks.history(&own, &mut seen, &mut opaque)?;
+    let mut matched = found.exact();
     let loud = listed(std::mem::take(&mut found.loud), options);
     if !loud.is_empty() {
         return Ok(Outcome::fail(format!(
@@ -799,6 +810,7 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
         Mirrored::At(folder) => {
             let mirror = folder.path().join("mirror.git");
             let there = gitleaks.history(&mirror, &mut seen, &mut opaque)?;
+            matched.extend(there.exact());
             let loud = listed(there.loud, options);
             if !loud.is_empty() {
                 return Ok(Outcome::fail(format!(
@@ -813,6 +825,12 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
     if found.bad_config {
         gaps.push(BAD_CONFIG.to_owned());
     }
+    // Every gap so far hides findings: then no entry can be called unused.
+    let unused = if gaps.is_empty() {
+        unused_entries(repo, options, &matched, &opaque)?
+    } else {
+        None
+    };
     gaps.extend(opaque_gap(&opaque, &options.accepted));
     let mut notes = Vec::new();
     let silenced = listed(found.silenced, options);
@@ -826,11 +844,41 @@ fn judge(repo: &Path, options: &Options, program: &Path) -> Result<Outcome, Stop
     if !gaps.is_empty() {
         notes.push(format!("nothing else found, but {}", gaps.join("; ")));
     }
-    Ok(if notes.is_empty() {
+    let mut outcome = if notes.is_empty() {
         Outcome::ok("no finding in any file version, message, identity or name, nor on origin")
     } else {
         Outcome::unknown(notes.join("; "))
-    })
+    };
+    // A warning: the state stays what the findings and gaps make it.
+    if let Some(unused) = unused {
+        outcome.detail = format!("{}; {unused}", outcome.detail);
+    }
+    Ok(outcome)
+}
+
+/// What to say about the entries of the accepted list that match nothing, when there are some.
+fn unused_entries(
+    repo: &Path,
+    options: &Options,
+    matched: &BTreeSet<Exact>,
+    opaque: &Opaque,
+) -> io::Result<Option<String>> {
+    // The other history checks also read the files of the index, which may not be committed yet.
+    let index = opaque_of(repo, &tracked_read(repo)?.0)?;
+    let unread = opaque.keys().chain(index.keys()).collect();
+    let numbers: Vec<String> = options
+        .accepted
+        .unused(matched, &unread)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    Ok((!numbers.is_empty()).then(|| {
+        format!(
+            "skip-unused: {} --accepted entry(s) match nothing, remove them: number {}",
+            numbers.len(),
+            numbers.join(", ")
+        )
+    }))
 }
 
 #[cfg(test)]

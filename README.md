@@ -225,6 +225,11 @@ value's SHA-256; the value is never shown. A changed file, another place or anot
 for a file version that was not read in full, has no `place` or `fingerprint`, and counts for all four checks that read
 the history.
 
+An entry that matches nothing is named in the detail of `history-secrets` (`skip-unused: ... number 2`, counted from 1
+in the file). It is a warning: the state and the exit code do not change. It is only said when the whole history was
+read: not with `--quick`, a shallow clone, `origin` not mirrored, a repo `.gitleaks.toml` that does not load, or a
+finding that fails the check. An entry for a file version that was not read in full is never called unused.
+
 ## Development
 
 `just q-fast` while editing, `just q-check` before calling it done. See [AGENTS.md](AGENTS.md).

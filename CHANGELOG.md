@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `history-secrets`: an `--accepted` entry that matches nothing is named in the detail (`skip-unused`), after a run
+  that read the whole history; the state and the exit code do not change.
 - `history-secrets`: a repo's `.gitleaks.toml` path allowlist can no longer hide custom-rule findings or silence
   default-rule findings in commit messages, identities or names.
 - `github-settings`: an unreadable Dependabot alerts, branch protection or rulesets endpoint is now `unknown` instead of
