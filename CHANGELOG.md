@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `self-hosted`: the line with `(github.event_name == 'schedule' || github.event.repository.private)`, for a workflow
+  with a `schedule` trigger, now passes; the detail says to remove the `RUNNER` variable when going public.
 - `dossier` and `readme-current`: when the `dossier` binary is missing, the `unknown` hint now says to install
   `dossier` 0.7.0 or later instead of naming a nonexistent `just setup-extras` recipe.
 - `workflows` ignores `#` comment lines, and `agent-entry` checks tracked files so an untracked `AGENTS.md` fails.
