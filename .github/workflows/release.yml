@@ -142,7 +142,7 @@ jobs:
       contents: write # upload the archives to the release
       id-token: write # sign the attestations
       attestations: write # store them
-    uses: evocaslab/.github/.github/workflows/rust-cli-release.yml@eb8a4a90e4f324d0f4a6094d10d17df07cb8ccc0 # main
+    uses: evocaslab/.github/.github/workflows/rust-cli-release.yml@adedf7659d13b5eb541b2e5d716e75967ebeef47 # main
     with:
       bin: public-ready
       package: evocaslab-public-ready
