@@ -98,6 +98,11 @@ fn approval(policy: &str) -> (u16, Option<Value>) {
     (200, Some(json!({"approval_policy": policy})))
 }
 
+fn one_ruleset(enforcement: &str, target: &str) -> (u16, Option<Value>) {
+    let entry = json!({"id": 1, "enforcement": enforcement, "target": target});
+    (200, Some(json!([entry])))
+}
+
 fn private_meta() -> Value {
     json!({"default_branch": "main", "private": true, "permissions": {"admin": true}})
 }
@@ -481,7 +486,108 @@ fn registry_plan_skips_a_workspace_root() {
         "cap",
     );
     let detail = registry_plan(&capital, Some(&reg)).expect("runs").detail;
-    assert!(!detail.contains("declares no license"), "{detail}");
+    assert!(detail.contains("declares no license"), "{detail}");
+}
+
+fn run_registry_plan(manifest: &str, text: &str) -> public_ready::Outcome {
+    let tmp = tempdir().expect("tempdir");
+    let reg = registry(
+        tmp.path(),
+        "p.yaml",
+        "repos:\n  - url: https://github.com/acme/demo-app.git\n    description: a demo\n",
+    );
+    let repo = make_repo(tmp.path(), &good_plus(&[(manifest, text)]), "demo-app");
+    registry_plan(&repo, Some(&reg)).expect("runs")
+}
+
+#[test]
+fn registry_plan_rejects_license_only_in_dependency_or_comment() {
+    let npm = run_registry_plan(
+        "package.json",
+        "{\"name\": \"demo\", \"dependencies\": {\"license-checker\": \"^1.0.0\"}}",
+    );
+    assert_eq!(npm.state, State::Fail, "{}", npm.detail);
+    assert!(
+        npm.detail.contains("package.json declares no license"),
+        "{}",
+        npm.detail
+    );
+
+    let cargo = run_registry_plan(
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\n# license = \"MIT\"\n",
+    );
+    assert_eq!(cargo.state, State::Fail, "{}", cargo.detail);
+    assert!(
+        cargo.detail.contains("Cargo.toml declares no license"),
+        "{}",
+        cargo.detail
+    );
+
+    let pyproject = run_registry_plan(
+        "pyproject.toml",
+        "[project]\nname = \"demo\"\ndependencies = [\"license-checker\"]\n",
+    );
+    assert_eq!(pyproject.state, State::Fail, "{}", pyproject.detail);
+    assert!(
+        pyproject
+            .detail
+            .contains("pyproject.toml declares no license"),
+        "{}",
+        pyproject.detail
+    );
+}
+
+#[test]
+fn registry_plan_accepts_cargo_license_and_workspace_inheritance() {
+    for text in [
+        "[package]\nname = \"demo\"\nlicense = \"MIT\"\n",
+        "[package]\nname = \"demo\"\nlicense.workspace = true\n",
+        "[package]\nname = \"demo\"\nlicense-file = \"LICENSE\"\n",
+        "[package]\nname = \"demo\"\nlicense-file.workspace = true\n",
+    ] {
+        let found = run_registry_plan("Cargo.toml", text);
+        assert_eq!(found.state, State::Ok, "{text}: {}", found.detail);
+    }
+    let disabled = run_registry_plan(
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nlicense.workspace = false\n",
+    );
+    assert_eq!(disabled.state, State::Fail, "{}", disabled.detail);
+}
+
+#[test]
+fn registry_plan_accepts_package_json_and_pyproject_license_fields() {
+    for text in [
+        "{\"name\": \"demo\", \"license\": \"MIT\"}",
+        "{\"name\": \"demo\", \"licenses\": [{\"type\": \"MIT\"}]}",
+    ] {
+        let found = run_registry_plan("package.json", text);
+        assert_eq!(found.state, State::Ok, "{text}: {}", found.detail);
+    }
+    for text in [
+        "[project]\nname = \"demo\"\nlicense = \"MIT\"\n",
+        "[project]\nname = \"demo\"\nlicense = { file = \"LICENSE\" }\n",
+        "[project]\nname = \"demo\"\nlicense-files = [\"LICENSE\"]\n",
+        "[project]\nname = \"demo\"\nclassifiers = [\"License :: Public Domain\"]\n",
+        "[project]\nname = \"demo\"\ndynamic = [\"license\"]\n",
+    ] {
+        let found = run_registry_plan("pyproject.toml", text);
+        assert_eq!(found.state, State::Ok, "{text}: {}", found.detail);
+    }
+}
+
+#[test]
+fn registry_plan_fails_on_unparseable_manifests() {
+    for (file, text) in [
+        ("package.json", "{ not json"),
+        ("Cargo.toml", "[package]\nname = [\n"),
+        ("pyproject.toml", "[project]\nname = [\n"),
+    ] {
+        let found = run_registry_plan(file, text);
+        assert_eq!(found.state, State::Fail, "{file}: {}", found.detail);
+        assert!(found.detail.contains(file), "{file}: {}", found.detail);
+    }
 }
 
 #[test]
@@ -545,22 +651,57 @@ fn github_settings_missing_fail() {
     }
 }
 
-#[test]
-fn github_settings_ruleset_counts_as_protection() {
+fn settings_with_ruleset(enforcement: &str, target: &str) -> public_ready::Outcome {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     let fake = Fake::new(
         enabled(),
         statuses(vec![
             ("vulnerability-alerts", (204, None)),
-            ("rulesets", (200, Some(json!([{"id": 1}])))),
+            ("rulesets", one_ruleset(enforcement, target)),
             ("actions/permissions", pinned()),
             (FORK_APPROVAL, approval("all_external_contributors")),
         ]),
     );
-    assert_eq!(
-        github_settings(&repo, None, &fake).expect("runs").state,
-        State::Ok
+    github_settings(&repo, None, &fake).expect("runs")
+}
+
+#[test]
+fn github_settings_ruleset_counts_as_protection() {
+    let found = settings_with_ruleset("active", "branch");
+    assert_eq!(found.state, State::Ok, "{}", found.detail);
+}
+
+#[test]
+fn github_settings_disabled_ruleset_is_no_protection() {
+    let found = settings_with_ruleset("disabled", "branch");
+    assert_eq!(found.state, State::Fail, "{}", found.detail);
+    assert!(
+        found.detail.contains("branch protection or ruleset"),
+        "{}",
+        found.detail
+    );
+}
+
+#[test]
+fn github_settings_evaluate_ruleset_is_no_protection() {
+    let found = settings_with_ruleset("evaluate", "branch");
+    assert_eq!(found.state, State::Fail, "{}", found.detail);
+    assert!(
+        found.detail.contains("branch protection or ruleset"),
+        "{}",
+        found.detail
+    );
+}
+
+#[test]
+fn github_settings_tag_ruleset_is_no_protection() {
+    let found = settings_with_ruleset("active", "tag");
+    assert_eq!(found.state, State::Fail, "{}", found.detail);
+    assert!(
+        found.detail.contains("branch protection or ruleset"),
+        "{}",
+        found.detail
     );
 }
 

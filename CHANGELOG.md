@@ -77,6 +77,7 @@ Checks no longer say `ok` for what they did not look at. A repo that passed befo
   `getty@tty1.service`.
 - `self-hosted`: a command flag such as `--deny-self-hosted-runners` in a workflow is no longer reported as a
   self-hosted runner.
+- `github-settings` counts only active branch rulesets; `registry-plan` parses manifests for real license fields.
 
 ## [0.1.0] - 2026-12-23
 
