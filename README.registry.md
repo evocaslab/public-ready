@@ -148,7 +148,7 @@ just dev-run descriptions evocaslab --registry ../registry
   `apply REPO TARGET` copies the tracked files, also those an ignore rule names, into a new repo with one commit,
   compares the two commits byte for byte and prints the next steps. It refuses an existing target or a source with uncommitted changes; the old repo is never touched.
   `REPO` is a folder, `owner/repo` or a bare name looked up under `--root/repos/*/`. Exit 1 on any refusal or failure.
-- `identity-leak [check|config] [REPO...] [--root DIR] [--host NAME...]` reads every `--root/repos/<owner>/<repo>` clone
+- `identity-leak [check|config]` (with `check`: `[REPO...] [--root DIR] [--host NAME...]`; with `config`: `[REPO...] [--root DIR]`) reads every `--root/repos/<owner>/<repo>` clone
   (and the root itself when no `REPO` is named). `check` prints `owner/repo: N` flagged commits and one indented line
   per finding (a known host name, a host-like email domain, a serial-like token); the known names are this machine's
   host name, `--host`, and the ids and `hostnames:` of `--root/registry/shared/machines.yaml`. `config` lists clones
