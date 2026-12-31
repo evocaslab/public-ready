@@ -370,6 +370,32 @@ pub fn ommascan_scan(repo: &Path) -> io::Result<Outcome> {
     }
 }
 
+const FINDING_ID_KEYS: [&str; 6] = ["rule_id", "advisory_id", "rule", "ruleId", "RuleID", "id"];
+const FINDING_PATH_KEYS: [&str; 3] = ["path", "file", "file_path"];
+
+/// Order severities worst-first so the most urgent findings appear in the named summary.
+fn severity_rank(severity: &str) -> u8 {
+    match severity.to_ascii_lowercase().as_str() {
+        "critical" => 0,
+        "high" => 1,
+        "medium" | "moderate" => 2,
+        "low" => 3,
+        "info" | "informational" | "note" => 4,
+        _ => 5,
+    }
+}
+
+/// First non-empty string among `keys` on `item`, with control characters removed, or `?`.
+fn clean_field(item: &Value, keys: &[&str]) -> String {
+    keys.iter()
+        .find_map(|key| {
+            let raw = item.get(*key).and_then(Value::as_str)?;
+            let clean: String = raw.chars().filter(|c| !c.is_control()).collect();
+            (!clean.trim().is_empty()).then_some(clean)
+        })
+        .unwrap_or_else(|| "?".to_owned())
+}
+
 /// Run the scanner with the `public` preset (rules, history secrets, workflow lint, advisories); any finding fails.
 ///
 /// `scanner` and `rules` come from `--scanner` and `--rules`; without both the check is `unknown`. A registry
@@ -426,18 +452,29 @@ pub fn public_profile(
         )));
     }
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut items: Vec<(u8, String, String)> = Vec::with_capacity(findings.len());
     for item in findings {
         let severity = item
             .get("severity")
             .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
             .unwrap_or("unknown");
         *counts.entry(severity).or_insert(0) += 1;
+        let id = clean_field(item, &FINDING_ID_KEYS);
+        let path = clean_field(item, &FINDING_PATH_KEYS);
+        items.push((severity_rank(severity), id, path));
     }
+    items.sort();
+    let named: Vec<String> = items
+        .into_iter()
+        .map(|(_, id, path)| format!("{id} ({path})"))
+        .collect();
     let summary: Vec<String> = counts.iter().map(|(k, v)| format!("{k} {v}")).collect();
     Ok(Outcome::fail(format!(
-        "{} finding(s): {}",
+        "{} finding(s): {}: {}",
         findings.len(),
-        summary.join(", ")
+        summary.join(", "),
+        shown(&named)
     )))
 }
 

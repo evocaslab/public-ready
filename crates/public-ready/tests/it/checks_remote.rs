@@ -260,6 +260,87 @@ fn public_profile_lab_findings_are_expected() {
     );
 }
 
+fn run_with_findings(findings: &Value) -> public_ready::Outcome {
+    let tmp = tempdir().expect("tempdir");
+    let rules = rules_dir(tmp.path());
+    let payload = tmp.path().join("findings.json");
+    let body = json!({ "findings": findings });
+    fs::write(&payload, body.to_string()).expect("write findings");
+    let scanner = tmp.path().join("scanner");
+    script(&scanner, &format!("cat '{}'", payload.display()));
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    public_profile(&repo, None, Some(&scanner), Some(&rules)).expect("runs")
+}
+
+#[test]
+fn public_profile_names_findings_without_message_or_matched_text() {
+    let found = run_with_findings(&json!([
+        {
+            "severity": "medium",
+            "rule_id": "GHSA-xxxx",
+            "path": "pnpm-lock.yaml",
+            "message": "SECRET_MESSAGE_DO_NOT_PRINT",
+            "matched": "SECRET_MATCHED_TEXT",
+        },
+        {
+            "severity": "medium",
+            "rule_id": "GHSA-yyyy",
+            "path": "pnpm-lock.yaml",
+            "message": "ANOTHER_SECRET_VALUE",
+        },
+    ]));
+    assert_eq!(found.state, State::Fail);
+    assert_eq!(
+        found.detail,
+        "2 finding(s): medium 2: GHSA-xxxx (pnpm-lock.yaml), GHSA-yyyy (pnpm-lock.yaml)"
+    );
+    for hidden in [
+        "SECRET_MESSAGE_DO_NOT_PRINT",
+        "SECRET_MATCHED_TEXT",
+        "ANOTHER_SECRET_VALUE",
+    ] {
+        assert!(!found.detail.contains(hidden), "{}", found.detail);
+    }
+}
+
+#[test]
+fn public_profile_orders_findings_by_severity_then_id_and_limits_to_five() {
+    let found = run_with_findings(&json!([
+        {"severity": "low", "rule_id": "r-low", "path": "z.rs"},
+        {"severity": "unknown", "rule_id": "r-unk", "path": "u.rs"},
+        {"severity": "medium", "rule_id": "r-med-b", "path": "m2.rs"},
+        {"severity": "high", "rule_id": "r-high-b", "path": "a.rs"},
+        {"severity": "critical", "rule_id": "r-crit", "path": "c.rs"},
+        {"severity": "high", "rule_id": "r-high-a", "path": "b.rs"},
+        {"severity": "medium", "rule_id": "r-med-a", "path": "m1.rs"},
+    ]));
+    assert_eq!(found.state, State::Fail);
+    assert_eq!(
+        found.detail,
+        "7 finding(s): critical 1, high 2, low 1, medium 2, unknown 1: \
+         r-crit (c.rs), r-high-a (b.rs), r-high-b (a.rs), r-med-a (m1.rs), r-med-b (m2.rs) (+2 more)"
+    );
+}
+
+#[test]
+fn public_profile_shows_question_mark_for_missing_id_or_path_and_strips_control_chars() {
+    let found = run_with_findings(&json!([
+        {"severity": "high", "path": "src/a\n\x1b[31m\x07b.rs"},
+        {"severity": "medium", "rule_id": "rust-rule\r\t"},
+        {"severity": "low", "rule_id": "", "path": "\n\t"},
+    ]));
+    assert_eq!(found.state, State::Fail);
+    assert!(
+        !found.detail.chars().any(char::is_control),
+        "{}",
+        found.detail
+    );
+    assert_eq!(
+        found.detail,
+        "3 finding(s): high 1, low 1, medium 1: ? (src/a[31mb.rs), rust-rule (?), ? (?)"
+    );
+}
+
 #[test]
 fn registry_parser_reads_scalars_quotes_and_block_text() {
     let tmp = tempdir().expect("tempdir");
