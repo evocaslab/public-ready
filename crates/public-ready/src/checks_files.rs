@@ -840,6 +840,9 @@ pub fn ai_disclosure(repo: &Path) -> io::Result<Outcome> {
     })
 }
 
+/// The `unknown` detail when `dossier` is not on `PATH`.
+const MISSING_DOSSIER: &str = "no dossier binary (install dossier 0.7.0 or later)";
+
 /// The result rows of `dossier check [names] --json`; the inner `Err` is the `unknown` to report when dossier gave
 /// none.
 fn dossier_rows(
@@ -854,9 +857,7 @@ fn dossier_rows(
     let done = match run_tool(program, &args, repo) {
         Ok(done) => done,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(Err(Outcome::unknown(
-                "no dossier binary (just setup-extras installs it)",
-            )));
+            return Ok(Err(Outcome::unknown(MISSING_DOSSIER)));
         }
         Err(error) => return Err(error),
     };
@@ -882,6 +883,7 @@ pub fn readme_current_with(repo: &Path, program: &Path) -> io::Result<Outcome> {
     const NEEDS: &str = "needs dossier 0.7.0 or later";
     let rows = match dossier_rows(repo, program, &["readme-current"])? {
         Ok(rows) => rows,
+        Err(outcome) if outcome.detail == MISSING_DOSSIER => return Ok(outcome),
         Err(outcome) => {
             return Ok(Outcome::unknown(format!("{} ({NEEDS})", outcome.detail)));
         }
