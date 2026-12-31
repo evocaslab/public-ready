@@ -383,6 +383,57 @@ fn an_accepted_commit_message_does_not_cover_a_name_at_that_commit() {
     assert_eq!(entries(&line).len(), 1, "{line}");
 }
 
+#[test]
+fn an_accepted_entry_that_matches_nothing_is_named_and_changes_no_state() {
+    if no_gitleaks() {
+        return;
+    }
+    let (tmp, repo) = with_file("a.txt", key().as_bytes());
+    let mut list = entries(&assert_secret(tmp.path(), &repo));
+    let gone = "0123456789012345678901234567890123456789";
+    list.push(not_read(gone));
+    // staged, not committed: the checks of the tracked files read it, so its entry is used
+    fs::write(repo.join("staged.zip"), "PK").expect("write");
+    git(&repo, &["add", "staged.zip"], SAFE_IDENTITY);
+    list.push(not_read(&answer(&repo, &["rev-parse", ":staged.zip"])));
+    let line = with_accepted(tmp.path(), &repo, "history-secrets", &list);
+    assert!(line.starts_with("ok"), "{line}");
+    assert!(
+        line.ends_with("skip-unused: 1 --accepted entry(s) match nothing, remove them: number 2"),
+        "{line}"
+    );
+
+    // origin's refs are not read, so nothing is known to be unused
+    let url = "https://example.invalid/demo-app.git";
+    git(&repo, &["remote", "add", "origin", url], SAFE_IDENTITY);
+    let line = with_accepted(tmp.path(), &repo, "history-secrets", &list);
+    assert!(line.starts_with("unknown"), "{line}");
+    assert!(!line.contains("skip-unused"), "{line}");
+}
+
+#[test]
+fn no_entry_is_unused_when_the_scan_did_not_finish_or_failed() {
+    if no_gitleaks() {
+        return;
+    }
+    let gone = not_read("0123456789012345678901234567890123456789");
+    // the repo's own config does not load, so its rules did not run
+    let (tmp, repo) = with_file(".gitleaks.toml", b"nonsense [[[\n");
+    let line = with_accepted(
+        tmp.path(),
+        &repo,
+        "history-secrets",
+        std::slice::from_ref(&gone),
+    );
+    assert!(line.starts_with("unknown"), "{line}");
+    assert!(!line.contains("skip-unused"), "{line}");
+
+    let (tmp, repo) = with_file("a.txt", key().as_bytes());
+    let line = with_accepted(tmp.path(), &repo, "history-secrets", &[gone]);
+    assert!(line.starts_with("fail"), "{line}");
+    assert!(!line.contains("skip-unused"), "{line}");
+}
+
 /// A PNG picture with these chunks before its end.
 fn png(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();

@@ -4,7 +4,7 @@
 //! id (a file version, or the commit or tag of a message or name), the place in it, gitleaks' rule and a fingerprint of
 //! the value. A changed file, another place or another value is a new finding.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -29,9 +29,9 @@ pub struct Exact {
     pub fingerprint: String,
 }
 
-/// The accepted findings, each with its reason.
+/// The accepted findings, each with the number of its entry in the list, from 1.
 #[derive(Clone, Debug, Default)]
-pub struct Accepted(BTreeMap<Exact, String>);
+pub struct Accepted(BTreeMap<Exact, usize>);
 
 impl Accepted {
     /// Read `path`, the list for a check of `repo`; a list with any bad entry is an error, never half used.
@@ -96,7 +96,8 @@ impl Accepted {
                 place: place.to_owned(),
                 fingerprint: fingerprint.to_owned(),
             };
-            found.insert(exact, text("reason")?.to_owned());
+            text("reason")?;
+            found.insert(exact, number);
         }
         Ok(Self(found))
     }
@@ -116,5 +117,63 @@ impl Accepted {
             place: String::new(),
             fingerprint: String::new(),
         })
+    }
+
+    /// The numbers of the entries that match nothing, in list order.
+    ///
+    /// `matched` are all the findings of a history read to its end, `unread` the ids of the file versions not read in
+    /// full. A finding entry for such an object is never called unused: what it names may be in the part not read.
+    pub(crate) fn unused(
+        &self,
+        matched: &BTreeSet<Exact>,
+        unread: &BTreeSet<&String>,
+    ) -> Vec<usize> {
+        let mut numbers: Vec<usize> = self
+            .0
+            .iter()
+            .filter(|(entry, _)| !unread.contains(&entry.object) && !matched.contains(entry))
+            .map(|(_, number)| *number)
+            .collect();
+        numbers.sort_unstable();
+        numbers
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Accepted, BTreeSet, Exact};
+
+    #[test]
+    fn only_an_entry_without_a_match_in_a_read_object_is_unused() {
+        let id = |c: &str| c.repeat(40);
+        let finding = |object: &str| {
+            format!(
+                "[[accepted]]\nobject = \"{object}\"\nplace = \"line 1\"\nfinding = \"rule\"\n\
+                 fingerprint = \"0123\"\nreason = \"r\"\n"
+            )
+        };
+        let not_read = |object: &str| {
+            format!("[[accepted]]\nobject = \"{object}\"\nfinding = \"not-read\"\nreason = \"r\"\n")
+        };
+        let text = [
+            finding(&id("d")),
+            finding(&id("a")),
+            finding(&id("b")),
+            not_read(&id("b")),
+            not_read(&id("c")),
+        ]
+        .concat();
+        let accepted = Accepted::parse(&text).expect("list");
+        let matched = BTreeSet::from([Exact {
+            object: id("a"),
+            finding: "rule".to_owned(),
+            place: "line 1".to_owned(),
+            fingerprint: "0123".to_owned(),
+        }]);
+        let unread = id("b");
+        assert_eq!(
+            accepted.unused(&matched, &BTreeSet::from([&unread])),
+            [1, 5]
+        );
     }
 }
