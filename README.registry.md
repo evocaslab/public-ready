@@ -14,6 +14,8 @@ Status: experimental. No release is tagged yet (0.2.0 is not released), so check
 
 Documentation: <https://docs.evocaslab.com/public-ready/>.
 
+Why this tool exists and when to use another: [WHY.md](https://github.com/evocaslab/public-ready/blob/v0.2.0/WHY.md).
+
 ## In plain words
 
 `public-ready` is a pre-flight safety checklist to run before making a private code repository public. Because publishing
