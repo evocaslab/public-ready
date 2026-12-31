@@ -342,6 +342,41 @@ fn a_reusable_workflow_with_the_private_test_on_its_input_passes() {
 }
 
 #[test]
+fn the_scheduled_form_passes_and_says_to_remove_the_variable() {
+    let line = "${{ (github.event_name == 'schedule' || github.event.repository.private) && vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}";
+    let tmp = tempdir().expect("tempdir");
+    let flow =
+        format!("on:\n  schedule:\n    - cron: '1 2 * * *'\njobs:\n  a:\n    runs-on: {line}\n");
+    let repo = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/nightly.yml", flow.as_str())]),
+        "demo-app",
+    );
+    let result = self_hosted(&repo).expect("runs");
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    assert!(
+        result.detail.contains("RUNNER variable"),
+        "{}",
+        result.detail
+    );
+}
+
+#[test]
+fn another_event_joined_to_the_private_test_fails() {
+    for condition in [
+        "(github.event_name == 'pull_request' || github.event.repository.private)",
+        "(github.event_name != 'schedule' || github.event.repository.private)",
+        "github.event_name == 'schedule' || github.event.repository.private",
+        "(github.event_name == 'schedule' || github.event.repository.private || true)",
+    ] {
+        let line = format!(
+            "${{{{ {condition} && vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}}}"
+        );
+        assert_eq!(runner_state(&job_on(&line)), State::Fail, "{line}");
+    }
+}
+
+#[test]
 fn a_literal_runner_label_fails() {
     assert_eq!(runner_state(&job_on("hq-ci")), State::Fail);
 }

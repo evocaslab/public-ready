@@ -113,9 +113,11 @@ fn parse(text: &str) -> Option<Node> {
     }
 }
 
-/// The one expression that may name our runner: taken only while the repo is private, a hosted label otherwise.
-/// Captures the source of the runner (twice: it has no back-references) and the fallback label.
-const PRIVATE_ONLY: &str = r"^\$\{\{\s*github\.event\.repository\.private\s*&&\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*&&\s*fromJSON\(\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*\)\s*\|\|\s*'([^']*)'\s*\}\}$";
+/// The expressions that may name our runner: taken only while the repo is private, a hosted label otherwise. The
+/// condition is the private test, or the runner practice's form for a workflow with a `schedule` trigger, which also
+/// takes our runner on a scheduled run.
+/// Captures that scheduled clause, the source of the runner (twice: it has no back-references) and the fallback label.
+const PRIVATE_ONLY: &str = r"^\$\{\{\s*(?:github\.event\.repository\.private|(\(\s*github\.event_name\s*==\s*'schedule'\s*\|\|\s*github\.event\.repository\.private\s*\)))\s*&&\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*&&\s*fromJSON\(\s*(vars\.RUNNER|inputs\.[A-Za-z_][\w-]*)\s*\)\s*\|\|\s*'([^']*)'\s*\}\}$";
 
 /// What one job's `runs-on` was found to be.
 struct Judge<'a> {
@@ -124,6 +126,8 @@ struct Judge<'a> {
     private_only: Regex,
     /// The workflow can be called by another one, so its `inputs` come from a caller.
     reusable: bool,
+    /// A line passed that keeps scheduled runs on our runner for as long as the variable is set.
+    scheduled: bool,
     file: &'a str,
     bad: BTreeSet<String>,
     unsure: BTreeSet<String>,
@@ -189,14 +193,18 @@ impl Judge<'_> {
         }
     }
 
-    /// The standard line: once the repo is public, only the hosted fallback is left of it.
-    fn runs_ours_only_while_private(&self, label: &str) -> bool {
-        self.private_only.captures(label).is_some_and(|found| {
-            let [tested, read, fallback] =
-                [1, 2, 3].map(|group| found.get(group).map(|m| m.as_str()));
-            tested == read
-                && fallback.is_some_and(|name| self.hosted.is_match(&name.to_lowercase()))
-        })
+    /// The standard line: once the repo is public, only the hosted fallback is left of it (of the scheduled form: for
+    /// every event but `schedule`, until the variable is removed).
+    fn runs_ours_only_while_private(&mut self, label: &str) -> bool {
+        let Some(found) = self.private_only.captures(label) else {
+            return false;
+        };
+        let [clause, tested, read, fallback] =
+            [1, 2, 3, 4].map(|group| found.get(group).map(|m| m.as_str()));
+        let passes = tested == read
+            && fallback.is_some_and(|name| self.hosted.is_match(&name.to_lowercase()));
+        self.scheduled |= passes && clause.is_some();
+        passes
     }
 }
 
@@ -233,7 +241,9 @@ fn matrix_values<'a>(job: &'a Node, key: &str) -> Vec<&'a Node> {
 /// The `vars.RUNNER` indirection (`runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}`) fails: an org or repo variable set
 /// to a self-hosted label would send a public repo's pull requests to our machine. The standard line
 /// `${{ github.event.repository.private && vars.RUNNER && fromJSON(vars.RUNNER) || 'ubuntu-latest' }}` (or the same
-/// with an `inputs.<name>` of a reusable workflow) passes: its private test is false in a public repo.
+/// with an `inputs.<name>` of a reusable workflow) passes: its private test is false in a public repo. The condition may
+/// also be `(github.event_name == 'schedule' || github.event.repository.private)`. A pull request never matches its
+/// first half, but a scheduled run stays on our runner until the variable is removed, so the `ok` line says that.
 pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
     let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
     let (files, unread) = tracked_read(repo)?;
@@ -257,6 +267,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
         .filter(|name| workflow.is_match(name))
         .map(|name| format!("{name} (not read)"))
         .collect();
+    let mut scheduled = false;
     for file in &flows {
         let Some(root) = parse(&file.text) else {
             unsure.insert(format!("{} (not valid YAML)", file.name));
@@ -267,6 +278,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
             matrix: matrix.clone(),
             private_only: private_only.clone(),
             reusable: is_reusable(&root),
+            scheduled: false,
             file: &file.name,
             bad: BTreeSet::new(),
             unsure: BTreeSet::new(),
@@ -286,6 +298,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
                 }
             }
         }
+        scheduled |= judge.scheduled;
         bad.append(&mut judge.bad);
         unsure.append(&mut judge.unsure);
     }
@@ -296,6 +309,14 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
     } else if !unsure.is_empty() {
         Outcome::unknown(format!("cannot tell the runner: {}", shown(&unsure)))
     } else {
-        Outcome::ok(format!("{} workflow(s), none self-hosted", flows.len()))
+        let note = if scheduled {
+            "; remove the RUNNER variable when going public, or scheduled runs stay on ours"
+        } else {
+            ""
+        };
+        Outcome::ok(format!(
+            "{} workflow(s), none self-hosted{note}",
+            flows.len()
+        ))
     })
 }
