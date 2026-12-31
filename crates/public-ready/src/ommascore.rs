@@ -46,6 +46,12 @@ pub fn records(subject: &str, rows: &[Row]) -> Vec<CheckResult> {
             evidence: Some(row.outcome.detail.clone()).filter(|detail| !detail.is_empty()),
             part: None,
             suppression: None,
+            // `check-result/2` only: the records stay version 1, which an older reader accepts.
+            schema: None,
+            finding: None,
+            location: None,
+            fix: None,
+            url: None,
         })
         .collect()
 }
