@@ -21,13 +21,11 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::Outcome;
+use crate::checks::shown;
 use crate::git::{
     TrackedFile, base_name, git, lines_matching, pattern, slug_of, tracked_names, tracked_text,
 };
 use crate::scan::tracked_read;
-
-/// How many `path:line` hits a detail names before it says `(+N more)`.
-const MAX_SHOWN: usize = 5;
 
 /// The folder of the backlog item files.
 const BACKLOG_DIR: &str = "docs/backlog";
@@ -41,17 +39,6 @@ const PACKAGE_MANIFESTS: [&str; 3] = ["pyproject.toml", "Cargo.toml", "package.j
 const FIXTURE_DIRS: [&str; 5] = ["fixtures", "__fixtures__", "testdata", "tests", "samples"];
 /// Folders the `names` walk does not enter (build, dependency and dot folders).
 const SKIP_DIRS: [&str; 6] = ["node_modules", ".git", "target", ".venv", "dist", "build"];
-
-/// The first few hits and the count.
-fn shown(hits: &[String]) -> String {
-    let extra = if hits.len() > MAX_SHOWN {
-        format!(" (+{} more)", hits.len() - MAX_SHOWN)
-    } else {
-        String::new()
-    };
-    let first: Vec<&str> = hits.iter().take(MAX_SHOWN).map(String::as_str).collect();
-    format!("{}{extra}", first.join(", "))
-}
 
 /// Problems joined as one fail line, or `ok` with the detail the caller built.
 fn fail_or_ok(problems: &[String], ok: impl FnOnce() -> String) -> Outcome {
@@ -636,21 +623,30 @@ pub fn architecture_docs(repo: &Path) -> io::Result<Outcome> {
     }))
 }
 
+/// `text` without lines whose first non-blank character is `#`.
+fn without_comments(text: &str) -> String {
+    text.lines()
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `workflows`: a check workflow (push or pull request) and a release workflow (tag or release trigger).
 pub fn workflows(repo: &Path) -> io::Result<Outcome> {
     let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
     let trigger =
         pattern(r"(?m)^\s*(?:push|pull_request)\s*:|\bon:\s*\[?[^\n]*(?:push|pull_request)")?;
     let release = pattern(r"tags\s*:|release\s*:|types:\s*\[?\s*(?:published|released)")?;
-    let flows: Vec<TrackedFile> = tracked_text(repo)?
+    let flows: Vec<(String, String)> = tracked_text(repo)?
         .into_iter()
         .filter(|file| workflow.is_match(&file.name))
+        .map(|file| (file.name, without_comments(&file.text)))
         .collect();
     let first = |wanted: &Regex| {
         flows
             .iter()
-            .find(|file| wanted.is_match(&file.text))
-            .map(|file| file.name.clone())
+            .find(|(_, text)| wanted.is_match(text))
+            .map(|(name, _)| name.clone())
     };
     let check = first(&trigger);
     let release = first(&release);
@@ -670,18 +666,16 @@ pub fn workflows(repo: &Path) -> io::Result<Outcome> {
     }))
 }
 
-/// `agent-entry`: `AGENTS.md` exists; `CLAUDE.md`, when present, holds only `@AGENTS.md`.
+/// `agent-entry`: `AGENTS.md` is tracked; `CLAUDE.md`, when tracked, holds only `@AGENTS.md`.
 pub fn agent_entry(repo: &Path) -> io::Result<Outcome> {
-    let mut names: BTreeSet<String> = BTreeSet::new();
-    for entry in fs::read_dir(repo)? {
-        names.insert(entry?.file_name().to_string_lossy().into_owned());
-    }
-    if !names.contains("AGENTS.md") {
+    let tracked = tracked_names(repo)?;
+    let has = |wanted: &str| tracked.iter().any(|name| name == wanted);
+    if !has("AGENTS.md") {
         return Ok(Outcome::fail(
             "no AGENTS.md (the file every provider reads)",
         ));
     }
-    let has_claude = names.contains("CLAUDE.md");
+    let has_claude = has("CLAUDE.md");
     if has_claude {
         let text = fs::read_to_string(repo.join("CLAUDE.md"))?;
         let content: Vec<&str> = text
