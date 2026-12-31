@@ -890,3 +890,52 @@ fn dossier_without_json_is_unknown() {
     assert_eq!(result.state, State::Unknown);
     assert_eq!(result.detail, "dossier gave no result: no output");
 }
+
+#[test]
+fn missing_dossier_hint_names_install_not_missing_recipe() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    for result in [
+        state_of(dossier_with(&repo, &missing_tool())),
+        state_of(readme_current_with(&repo, &missing_tool())),
+    ] {
+        assert_eq!(result.state, State::Unknown, "{}", result.detail);
+        assert!(
+            !result.detail.contains("setup-extras"),
+            "hint names nonexistent recipe: {}",
+            result.detail
+        );
+        assert!(
+            result.detail.contains("install dossier 0.7.0 or later"),
+            "{}",
+            result.detail
+        );
+        assert_eq!(
+            result.detail.matches("0.7.0").count(),
+            1,
+            "hint repeats the version: {}",
+            result.detail
+        );
+    }
+}
+
+#[test]
+fn needs_lists_runtime_tools_gitleaks_and_dossier() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
+    let needs = fs::read_to_string(root.join("needs.yaml")).expect("read needs.yaml");
+    let readme = fs::read_to_string(root.join("README.md")).expect("read README.md");
+    for tool in ["gitleaks", "dossier"] {
+        assert_eq!(
+            needs.matches(&format!("name: {tool}")).count(),
+            1,
+            "needs.yaml must list {tool} once"
+        );
+        assert!(
+            readme.contains(&format!("| `{tool}` (tool) | run")),
+            "README.md Needs table omits {tool}"
+        );
+    }
+}

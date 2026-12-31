@@ -262,6 +262,8 @@ Generated from `needs.yaml` (`needs render`; install: `uv tool install evocaslab
 | `node` (tool) | develop | optional | the markdownlint hook runs on Node |
 | `gh` (tool) | run, develop | optional | reads the GitHub description and settings |
 | `curl` (tool) | run | optional | reads the docs site |
+| `gitleaks` (tool) | run | optional | history-secrets scans git history with gitleaks |
+| `dossier` (tool) | run | optional | the dossier and readme-current checks run `dossier check` |
 | `reuse` (tool) | run | optional | the licensing check runs `reuse lint` |
 | `crates.io,static.crates.io,github.com` (network) | develop, test, release | required | the first build fetches crates and the advisory database |
 <!-- needs:end -->
