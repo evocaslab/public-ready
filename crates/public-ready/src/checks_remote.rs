@@ -478,16 +478,136 @@ pub fn public_profile(
     )))
 }
 
-/// Tell whether a root manifest describes a package (a workspace root of tooling publishes nothing).
-fn describes_package(name: &str, text: &str) -> io::Result<bool> {
-    let table = match name {
-        "package.json" => return Ok(true),
-        "pyproject.toml" => "project",
-        "Cargo.toml" => "package",
-        _ => return Ok(false),
+/// One parsed root manifest, or `Invalid` when a known root manifest does not parse.
+enum RootManifest {
+    PackageJson(Map<String, Value>),
+    Pyproject(toml::Table),
+    Cargo(toml::Table),
+    Invalid,
+}
+
+/// Parse a root manifest (`package.json`, `pyproject.toml` or `Cargo.toml`), or `None` otherwise.
+fn parse_manifest(name: &str, text: &str) -> Option<RootManifest> {
+    Some(match name {
+        "package.json" => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(map)) => RootManifest::PackageJson(map),
+            _ => RootManifest::Invalid,
+        },
+        "pyproject.toml" => text
+            .parse::<toml::Table>()
+            .map_or(RootManifest::Invalid, RootManifest::Pyproject),
+        "Cargo.toml" => text
+            .parse::<toml::Table>()
+            .map_or(RootManifest::Invalid, RootManifest::Cargo),
+        _ => return None,
+    })
+}
+
+/// Tell whether a parsed root manifest describes a package (a workspace root publishes nothing).
+fn describes_package(manifest: &RootManifest) -> bool {
+    match manifest {
+        RootManifest::PackageJson(_) => true,
+        RootManifest::Pyproject(table) => table.get("project").is_some_and(toml::Value::is_table),
+        RootManifest::Cargo(table) => table.get("package").is_some_and(toml::Value::is_table),
+        RootManifest::Invalid => false,
+    }
+}
+
+fn non_empty_str(text: &str) -> bool {
+    !text.trim().is_empty()
+}
+
+fn is_non_empty_toml_str(item: &toml::Value) -> bool {
+    item.as_str().is_some_and(non_empty_str)
+}
+
+fn is_license_classifier(item: &toml::Value) -> bool {
+    item.as_str().is_some_and(|s| s.starts_with("License ::"))
+}
+
+/// Whether a JSON `license` value (or `licenses` entry) names a license.
+fn json_license_value(value: &Value) -> bool {
+    match value {
+        Value::String(text) => non_empty_str(text),
+        Value::Object(map) => map
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(non_empty_str),
+        _ => false,
+    }
+}
+
+/// Whether a `package.json` declares a top-level `license` or `licenses`.
+fn package_json_has_license(map: &Map<String, Value>) -> bool {
+    map.get("license").is_some_and(json_license_value)
+        || map
+            .get("licenses")
+            .and_then(Value::as_array)
+            .is_some_and(|list| list.iter().any(json_license_value))
+}
+
+/// Whether a `pyproject.toml` `project.license` value names a license (SPDX string or table).
+fn pyproject_license_field(value: &toml::Value) -> bool {
+    match value {
+        toml::Value::String(text) => non_empty_str(text),
+        toml::Value::Table(table) => ["text", "file"].iter().any(|key| {
+            table
+                .get(*key)
+                .and_then(toml::Value::as_str)
+                .is_some_and(non_empty_str)
+        }),
+        _ => false,
+    }
+}
+
+/// Whether a `pyproject.toml` declares a license under `[project]`.
+fn pyproject_has_license(table: &toml::Table) -> bool {
+    let Some(project) = table.get("project").and_then(toml::Value::as_table) else {
+        return false;
     };
-    let header = pattern(&format!(r"(?m)^\s*\[{table}(?:\.[^\]]*)?\]"))?;
-    Ok(header.is_match(text))
+    let has_license = project.get("license").is_some_and(pyproject_license_field);
+    let has_files = project
+        .get("license-files")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|list| list.iter().any(is_non_empty_toml_str));
+    let has_classifier = project
+        .get("classifiers")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|list| list.iter().any(is_license_classifier));
+    let is_dynamic = project
+        .get("dynamic")
+        .and_then(toml::Value::as_array)
+        .is_some_and(|list| list.iter().any(|item| item.as_str() == Some("license")));
+    has_license || has_files || has_classifier || is_dynamic
+}
+
+/// Whether a `Cargo.toml` `package.license` or `package.license-file` value declares or inherits one.
+fn cargo_license_field(value: &toml::Value) -> bool {
+    match value {
+        toml::Value::String(text) => non_empty_str(text),
+        toml::Value::Table(table) => table.get("workspace") == Some(&toml::Value::Boolean(true)),
+        _ => false,
+    }
+}
+
+/// Whether a `Cargo.toml` declares `package.license` or `package.license-file`.
+fn cargo_has_license(table: &toml::Table) -> bool {
+    let Some(package) = table.get("package").and_then(toml::Value::as_table) else {
+        return false;
+    };
+    ["license", "license-file"]
+        .iter()
+        .any(|key| package.get(*key).is_some_and(cargo_license_field))
+}
+
+/// Whether a parsed root manifest declares a license in its format's own fields.
+fn declares_license(manifest: &RootManifest) -> bool {
+    match manifest {
+        RootManifest::PackageJson(map) => package_json_has_license(map),
+        RootManifest::Pyproject(table) => pyproject_has_license(table),
+        RootManifest::Cargo(table) => cargo_has_license(table),
+        RootManifest::Invalid => false,
+    }
 }
 
 /// The `shared` registry entry of the clone.
@@ -535,12 +655,18 @@ pub fn registry_plan(repo: &Path, registry: Option<&Path>) -> io::Result<Outcome
     }
     // A workspace root (a pyproject.toml with no [project], a Cargo.toml with no [package]) describes no package,
     // so it has no license field to declare; its members are the manifests that carry one.
-    let license = pattern(r"(?i)licen[sc]e")?;
     let mut manifests = 0_usize;
     for file in tracked_text(repo)? {
-        if describes_package(&file.name, &file.text)? {
+        let Some(manifest) = parse_manifest(&file.name, &file.text) else {
+            continue;
+        };
+        if matches!(manifest, RootManifest::Invalid) {
+            problems.push(format!("{} does not parse", file.name));
+            continue;
+        }
+        if describes_package(&manifest) {
             manifests += 1;
-            if !license.is_match(&file.text) {
+            if !declares_license(&manifest) {
                 problems.push(format!("{} declares no license", file.name));
             }
         }
@@ -711,6 +837,14 @@ enum Setting {
     Unread(u16),
 }
 
+/// Whether a GitHub rulesets list has an active ruleset targeting branches.
+fn has_active_branch_ruleset(list: &[Value]) -> bool {
+    list.iter().any(|entry| {
+        entry.get("enforcement").and_then(Value::as_str) == Some("active")
+            && entry.get("target").and_then(Value::as_str) == Some("branch")
+    })
+}
+
 /// Branch protection or a ruleset on `branch`; an unreadable endpoint cannot prove both are off.
 fn check_protection(
     slug: &str,
@@ -729,7 +863,7 @@ fn check_protection(
     };
     let (rulesets_status, rulesets) = remote.gh_get(&format!("repos/{slug}/rulesets"));
     let ruleset = match (rulesets_status, &rulesets) {
-        (HTTP_OK, Some(Value::Array(list))) if !list.is_empty() => Setting::On,
+        (HTTP_OK, Some(Value::Array(list))) if has_active_branch_ruleset(list) => Setting::On,
         (HTTP_OK, Some(Value::Array(_))) | (404, _) => Setting::Off,
         (status, _) => Setting::Unread(status),
     };
