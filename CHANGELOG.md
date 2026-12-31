@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `public-profile`: a failing line now names up to five findings (rule or advisory id and path, worst severity first,
+  never the message); the state and the exit code stay the same.
 - `history-secrets`: an `--accepted` entry that matches nothing is named in the detail (`skip-unused`), after a run
   that read the whole history; the state and the exit code do not change.
 - `history-secrets`: a repo's `.gitleaks.toml` path allowlist can no longer hide custom-rule findings or silence
