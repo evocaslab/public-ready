@@ -5,6 +5,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `workflows` ignores `#` comment lines, and `agent-entry` checks tracked files so an untracked `AGENTS.md` fails.
 - Docs: `WHY.md`, linked from the README, says why `public-ready` exists, when to use another tool and how it compares.
 - `public-profile`: a failing line now names up to five findings (rule or advisory id and path, worst severity first,
   never the message); the state and the exit code stay the same.

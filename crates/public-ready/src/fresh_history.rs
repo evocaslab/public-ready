@@ -9,7 +9,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use crate::git::{base_name, git, git_output};
+use crate::git::{base_name, git, git_output, tracked_names};
 
 /// Tracked paths that look private: an exact path or a folder prefix.
 const PRIVATE_MARKERS: [&str; 3] = [
@@ -42,18 +42,9 @@ pub fn resolve(repo: &str, root: &Path) -> Option<PathBuf> {
         .find(|candidate| candidate.is_dir())
 }
 
-/// Every tracked path of the current tree, as `git ls-files -z` lists it.
-fn listed(repo: &Path) -> io::Result<Vec<String>> {
-    Ok(git(repo, &["ls-files", "-z"])?
-        .split('\0')
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .collect())
-}
-
 /// Tracked regular files (links and submodules are left behind).
 pub fn tracked(repo: &Path) -> io::Result<Vec<String>> {
-    Ok(listed(repo)?
+    Ok(tracked_names(repo)?
         .into_iter()
         .filter(|name| fs::symlink_metadata(repo.join(name)).is_ok_and(|meta| meta.is_file()))
         .collect())
@@ -62,7 +53,7 @@ pub fn tracked(repo: &Path) -> io::Result<Vec<String>> {
 /// What a copy does not carry among the tracked entries: links and submodules.
 pub fn left_behind(repo: &Path) -> io::Result<Vec<String>> {
     let copied = tracked(repo)?;
-    Ok(listed(repo)?
+    Ok(tracked_names(repo)?
         .into_iter()
         .filter(|name| !copied.contains(name))
         .map(|name| format!("{name} (link or submodule)"))

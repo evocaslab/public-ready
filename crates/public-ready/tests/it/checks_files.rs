@@ -214,6 +214,73 @@ fn workflows_need_check_and_release() {
 }
 
 #[test]
+fn workflows_ignore_comment_lines() {
+    let tmp = tempdir().expect("tempdir");
+    let check = "on:\n  push:\n    branches: [main]\njobs: {}\n";
+    let nightly = concat!(
+        "# T4 and before a release: run the full gate\n",
+        "  # tags: ['v*']\n",
+        "on:\n",
+        "  schedule:\n",
+        "    - cron: '0 2 * * *'\n",
+        "jobs: {}\n"
+    );
+    let release = "on:\n  push:\n    tags: ['v*']\njobs: {}\n";
+    let only_comment = good_plus(&[
+        (".github/workflows/ci.yml", check),
+        (".github/workflows/nightly-macos.yml", nightly),
+    ]);
+    let repo = make_repo(tmp.path(), &only_comment, "comment");
+    let result = state_of(workflows(&repo));
+    assert_eq!(result.state, State::Fail, "{}", result.detail);
+    assert!(
+        result.detail.contains("no release workflow"),
+        "{}",
+        result.detail
+    );
+    let with_release = good_plus(&[
+        (".github/workflows/ci.yml", check),
+        (".github/workflows/nightly-macos.yml", nightly),
+        (".github/workflows/release.yml", release),
+    ]);
+    let repo = make_repo(tmp.path(), &with_release, "with-release");
+    let result = state_of(workflows(&repo));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    assert_eq!(
+        result.detail,
+        "check: .github/workflows/ci.yml; release: .github/workflows/release.yml"
+    );
+    let push_release = concat!(
+        "on:\n",
+        "  push:\n",
+        "    branches: [main]\n",
+        "jobs:\n",
+        "  release:\n",
+        "    runs-on: ubuntu-latest\n"
+    );
+    let main_release = make_repo(
+        tmp.path(),
+        &good_plus(&[(".github/workflows/release.yml", push_release)]),
+        "push-release",
+    );
+    assert_eq!(state_of(workflows(&main_release)).state, State::Ok);
+    let commented_check = "# push:\n  # on: [pull_request]\non:\n  schedule: []\njobs: {}\n";
+    let release_only = "on:\n  release:\n    types: [published]\njobs: {}\n";
+    let no_check = good_plus(&[
+        (".github/workflows/nightly.yml", commented_check),
+        (".github/workflows/release.yml", release_only),
+    ]);
+    let repo = make_repo(tmp.path(), &no_check, "no-check");
+    let result = state_of(workflows(&repo));
+    assert_eq!(result.state, State::Fail, "{}", result.detail);
+    assert!(
+        result.detail.contains("no check workflow"),
+        "{}",
+        result.detail
+    );
+}
+
+#[test]
 fn agent_entry_wants_agents_and_a_bare_claude_import() {
     let tmp = tempdir().expect("tempdir");
     let none = make_repo(tmp.path(), &GOOD, "demo-app");
@@ -237,6 +304,32 @@ fn agent_entry_wants_agents_and_a_bare_claude_import() {
         "solo",
     );
     assert_eq!(state_of(agent_entry(&solo)).state, State::Ok);
+}
+
+#[test]
+fn agent_entry_ignores_untracked_files() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "untracked");
+    fs::write(repo.join("AGENTS.md"), "# Rules\n").expect("write AGENTS.md");
+    let result = state_of(agent_entry(&repo));
+    assert_eq!(result.state, State::Fail, "{}", result.detail);
+    assert!(result.detail.contains("AGENTS.md"), "{}", result.detail);
+
+    git(&repo, &["add", "AGENTS.md"], SAFE_IDENTITY);
+    git(
+        &repo,
+        &["commit", "-q", "-m", "track agents"],
+        SAFE_IDENTITY,
+    );
+    let result = state_of(agent_entry(&repo));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    assert_eq!(result.detail, "AGENTS.md");
+
+    // An untracked CLAUDE.md is ignored too.
+    fs::write(repo.join("CLAUDE.md"), "not an import\n").expect("write CLAUDE.md");
+    let result = state_of(agent_entry(&repo));
+    assert_eq!(result.state, State::Ok, "{}", result.detail);
+    assert_eq!(result.detail, "AGENTS.md");
 }
 
 const SKILL: &str = "---\nname: demo-app\ndescription: Does things. Use when asked.\n---\n# Demo\nRun `demo-app check`.\n";
