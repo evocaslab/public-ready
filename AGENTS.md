@@ -10,6 +10,9 @@ read-only. Keep it simple, readable and easy to extend; prefer the smallest chan
 - **No private name in this repo.** The list of private repo names comes only from the `--private-names FILE` input at
   run time. Tests use the invented list in `crates/public-ready/tests/it/common.rs`; never put a real client, repo or
   host name, path or e-mail in code, tests, docs or commit messages.
+- **`public-ready` only reads; `go-public` is the one program that changes GitHub.** An agent never runs
+  `go-public --apply`: making a repo public is the maintainer's decision. Its tests use the fake GitHub in
+  `crates/go-public/tests/it/fake.rs`, never `gh`.
 - **Unknown is never a pass.** A check that cannot run prints `unknown <id> <why>`; the exit code is 1 on any fail,
   2 on unknown only, 0 when all pass. Callers parse these lines and codes, so a change to them is a breaking change
   and goes into the changelog. A finding names `file:line`, never the value. With `--format ommascore` the exit code
@@ -65,6 +68,7 @@ the `no-backlog-files` hook refuses an item file. The old text of an item:
 
 - `crates/public-ready/`: package `evocaslab-public-ready`; library `public_ready` (`checks*.rs` the checks,
   `git.rs` what is read from a clone, `cli.rs` the command line) and the `public-ready` binary.
+- `crates/go-public/`: package `evocaslab-go-public`; the `go-public` binary and its library.
 - `justfile` imports one module per area from `just/<module>.just`; recipes are `<prefix>-<action>` with a one-line
   comment above: `q-` (quality, group `quality`), `dev-` (run and build, group `dev`). The one exception is `release`
   (group `release`): the maintainer's release tooling calls it by that name.

@@ -1,0 +1,33 @@
+[package]
+name = "evocaslab-go-public"
+description = "go-public: make a GitHub repo public only after its checks pass, then turn on what protects it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+# The crates.io name is a decision of its own; until then it installs from git.
+publish = false
+
+[lib]
+name = "go_public"
+
+[[bin]]
+name = "go-public"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+# The git reader and the workflow reader are shared with the checks.
+evocaslab-public-ready = { path = "../public-ready" }
+serde_json.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
