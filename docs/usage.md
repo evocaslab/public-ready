@@ -69,7 +69,7 @@ just dev-run descriptions evocaslab --registry ../registry
   with no subcommand it runs `check`.
 - `descriptions [OWNER...] [--registry DIR]` lists every public repo (`gh repo list`) whose description is empty,
   generic, short or differs from the registry's; without owners it takes the registry's. Exit 1 on any bad one, 2 when
-  an owner could not be read, else 0.
+  an owner could not be read or there is no owner to read, else 0.
 - `private-names tree|history|staged|rules --deny-list FILE` searches for the names of your own deny-list: tracked files
   and file names (`tree REPO...`), every ref's messages and diffs (`history REPO...`), or staged added lines that
   `--base` (default `origin/main`) does not hold (`staged [REPO]`, for a commit hook). See [Deny-list](configuration.md#deny-list).

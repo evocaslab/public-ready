@@ -126,7 +126,7 @@ fn name_rule(name: &str, number: usize) -> io::Result<Rule> {
 }
 
 fn pattern_rule(pattern: &str, number: usize) -> io::Result<Rule> {
-    fancy_regex::RegexBuilder::new(pattern)
+    fancy_regex::RegexBuilder::new(&folded(pattern))
         .case_insensitive(true)
         .build()
         .map(|regex| Rule::Pattern(Box::new(regex)))

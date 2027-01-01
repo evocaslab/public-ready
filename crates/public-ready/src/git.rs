@@ -53,9 +53,20 @@ pub(crate) fn whole_history(command: &mut Command) {
         .env("GIT_GRAFT_FILE", "/nonexistent/grafts");
 }
 
+/// `git ls-files -z`; a folder git cannot list (not a repo) is an error, never an empty tree.
+fn listing(repo: &Path) -> io::Result<String> {
+    let output = git_output(repo, &["ls-files", "-z"])?;
+    if !output.status.success() {
+        return Err(io::Error::other(
+            "git ls-files failed: is this folder a git repo?",
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
 /// Every tracked path, in `git ls-files` order.
 pub fn tracked_names(repo: &Path) -> io::Result<Vec<String>> {
-    Ok(git(repo, &["ls-files", "-z"])?
+    Ok(listing(repo)?
         .split('\0')
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
@@ -64,9 +75,9 @@ pub fn tracked_names(repo: &Path) -> io::Result<Vec<String>> {
 
 /// Every tracked regular text file under 1 MB (symlinks, binary and unreadable files are skipped).
 pub fn tracked_text(repo: &Path) -> io::Result<Vec<TrackedFile>> {
-    let listing = git(repo, &["ls-files", "-z"])?;
+    let listed = listing(repo)?;
     let mut found = Vec::new();
-    for name in listing.split('\0').filter(|name| !name.is_empty()) {
+    for name in listed.split('\0').filter(|name| !name.is_empty()) {
         let Ok(meta) = fs::symlink_metadata(repo.join(name)) else {
             continue;
         };

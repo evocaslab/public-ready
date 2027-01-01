@@ -102,11 +102,13 @@ impl<'a> Repo<'a> {
                 Ok(text) => return Ok(text),
                 Err(why) => why,
             };
-            let seconds = self.pauses.borrow_mut().pop();
-            match seconds {
-                Some(seconds) if why.contains(LOCKED) => self.world.pause(seconds),
-                _ => return Err(why),
+            if !why.contains(LOCKED) {
+                return Err(why);
             }
+            let Some(seconds) = self.pauses.borrow_mut().pop() else {
+                return Err(why);
+            };
+            self.world.pause(seconds);
         }
     }
 
