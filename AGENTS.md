@@ -10,8 +10,8 @@ read-only. Keep it simple, readable and easy to extend; prefer the smallest chan
 - **No private name in this repo.** The list of private repo names comes only from the `--private-names FILE` input at
   run time. Tests use the invented list in `crates/public-ready/tests/it/common.rs`; never put a real client, repo or
   host name, path or e-mail in code, tests, docs or commit messages.
-- **`public-ready` only reads; `go-public` is the one program that changes GitHub.** An agent never runs
-  `go-public --apply`: making a repo public is the maintainer's decision. Its tests use the fake GitHub in
+- **`public-ready` only reads; `go-public` is the one program that changes GitHub.** An agent runs
+  `go-public --apply` only for a repo that the maintainer allowed by name. Its tests use the fake GitHub in
   `crates/go-public/tests/it/fake.rs`, never `gh`.
 - **Unknown is never a pass.** A check that cannot run prints `unknown <id> <why>`; the exit code is 1 on any fail,
   2 on unknown only, 0 when all pass. Callers parse these lines and codes, so a change to them is a breaking change
