@@ -48,7 +48,8 @@ cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab
 go-public OWNER/REPO --clone ../some-repo
 ```
 
-An AI agent may run it without `--apply`. Making a repo public cannot be undone, so `--apply` is a person's decision.
+An AI agent may run it without `--apply`. Making a repo public cannot be undone, so it runs `--apply`
+only for a repo that a person allowed by name.
 
 ## Docs 📚
 
