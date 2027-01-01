@@ -246,6 +246,45 @@ fn public_profile_accepts_relative_scanner_and_rules_paths() {
 }
 
 #[test]
+fn public_profile_accepts_a_relative_registry_folder() {
+    let tmp = tempdir().expect("tempdir");
+    rules_dir(tmp.path());
+    let reg = tmp.path().join("registry");
+    fs::create_dir_all(&reg).expect("create registry");
+    fs::write(reg.join("security-allow.yaml"), "entries: []\n").expect("write allow list");
+    let scanner = tmp.path().join("scanner");
+    // The scanner runs inside the checked repo, so the allow list must open from there.
+    script(
+        &scanner,
+        concat!(
+            "seen=\n",
+            "while [ \"$#\" -gt 0 ]; do\n",
+            "  if [ \"$1\" = \"--osv-allow\" ]; then\n",
+            "    test -f \"$2\" || { echo 'missing allow list' >&2; exit 2; }\n",
+            "    seen=1\n",
+            "  fi\n",
+            "  shift\n",
+            "done\n",
+            "test -n \"$seen\" || { echo 'no allow list' >&2; exit 2; }\n",
+            "echo '{\"findings\":[]}'",
+        ),
+    );
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_public-ready"))
+        .current_dir(tmp.path())
+        .args(["check", repo.to_str().expect("utf-8 path"), "--offline"])
+        .args(["--scanner", "./scanner", "--rules", "./rules"])
+        .args(["--registry", "./registry"])
+        .output()
+        .expect("the binary runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("ok      public-profile"),
+        "expected public-profile ok, got:\n{text}"
+    );
+}
+
+#[test]
 fn public_profile_without_json_is_unknown() {
     let tmp = tempdir().expect("tempdir");
     let rules = rules_dir(tmp.path());
