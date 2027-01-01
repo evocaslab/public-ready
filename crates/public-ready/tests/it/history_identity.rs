@@ -56,7 +56,7 @@ fn plan_counts_files_and_history_and_changes_nothing() {
     assert!(out.contains("plan   source acme/src: 2 tracked files copied in one commit"));
     assert!(out.contains("2 commits of history"));
     assert!(out.contains("warn   tracked and private-looking: .env"));
-    assert!(out.contains("next   cd <TARGET> && just repos-public-ready <TARGET>"));
+    assert!(out.contains("next   public-ready check <TARGET>"));
     assert!(out.contains("gh repo archive acme/src --yes"));
 }
 

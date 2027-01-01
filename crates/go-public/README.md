@@ -9,6 +9,9 @@ go-public OWNER/REPO --clone ../some-repo            # the dry run
 go-public OWNER/REPO --clone ../some-repo --apply    # makes the repo and its whole history public
 ```
 
+The built-in check is `public-ready check {clone}` without any name list or scanner, so several checks stay `unknown`
+and the repo is refused. Give `ready` your flags in a `--config` file (see [Config](#config)).
+
 It needs `git`, `gh` (logged in as an admin of the repo) and, for the built-in check, `public-ready` on `PATH`.
 
 ## What it does, in this order

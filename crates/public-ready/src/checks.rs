@@ -260,7 +260,10 @@ fn has_unsafe_email_labelled(line: &str, email: &Regex, shortest: usize) -> bool
             .get(..whole.start())
             .and_then(|head| head.chars().next_back());
         let after = line.get(whole.end()..).and_then(|tail| tail.chars().next());
-        let blocked_before = before.is_some_and(|c| is_word(c) || "\\.+-".contains(c));
+        // In `\nalice@...` the match took the escape letter; only `\n@name` is a decorator and no address.
+        let escaped = before == Some('\\')
+            && matches!(whole.as_str().as_bytes(), [b'n' | b'r' | b't', next, ..] if *next != b'@');
+        let blocked_before = !escaped && before.is_some_and(|c| is_word(c) || "\\.+-".contains(c));
         // A dot continues the domain only before a word character: a sentence may end in an address.
         let dotted = after == Some('.')
             && line

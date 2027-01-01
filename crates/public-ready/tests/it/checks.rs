@@ -159,6 +159,14 @@ fn an_address_at_the_end_of_a_sentence_is_matched() {
 }
 
 #[test]
+fn an_address_after_an_escaped_newline_is_matched() {
+    let tmp = tempdir().expect("tempdir");
+    let note = format!("\"Hi\\n{}\"\n", mail("me", "mailbox.io"));
+    let repo = make_repo(tmp.path(), &good_plus(&[("a.json", &note)]), "demo-app");
+    assert_eq!(emails(&repo, &quick(&[])).expect("runs").state, State::Fail);
+}
+
+#[test]
 fn commit_author_email_fails() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo_as(tmp.path(), &GOOD, "demo-app", &mail("jane", "mailbox.io"));
