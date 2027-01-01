@@ -478,8 +478,8 @@ fn visibility(slug: &str, world: &dyn World) -> Result<bool, String> {
     match data["visibility"].as_str() {
         Some("public") => Ok(true),
         Some("private" | "internal") => Ok(false),
-        // mutation, never merged: a missing visibility read as private
-        _ => Ok(slug.is_empty()),
+        // mutation, never merged: a missing visibility read as public
+        _ => Ok(!slug.is_empty()),
     }
 }
 
