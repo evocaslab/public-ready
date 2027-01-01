@@ -61,7 +61,7 @@
 public-ready 0.1.0 (439b3b7)</code></pre>
       <p>Some checks use other programs or inputs. Without them the check says <code>unknown</code> and the rest still
         run:</p>
-      <div class="scroll" tabindex="0">
+      <div class="scroll" tabindex="0" role="region" aria-label="Optional tools and inputs">
         <table>
           <thead>
             <tr><th scope="col">For</th><th scope="col">You need</th></tr>
@@ -96,12 +96,12 @@ public-ready 0.1.0 (439b3b7)</code></pre>
 <span class="unknown">UNKNOWN</span> demo/public-ready</code></pre>
       <h3 id="names">Look for your private names</h3>
       <p>Keep the list on your machine, one name per line, outside the repository:</p>
-      <pre tabindex="0"><code>public-ready check path/to/repo --private-names ~/private-names.txt</code></pre>
+      <pre tabindex="0" role="region" aria-label="Check with a private names list"><code>public-ready check path/to/repo --private-names ~/private-names.txt</code></pre>
       <h3 id="ci">Gate a script or CI job</h3>
       <p>Use the exit code, or ask for JSON:</p>
       <pre tabindex="0"><code>public-ready check . --quick
 public-ready check . --json</code></pre>
-      <div class="scroll" tabindex="0">
+      <div class="scroll" tabindex="0" role="region" aria-label="Exit codes">
         <table>
           <thead>
             <tr><th scope="col">Exit code</th><th scope="col">Meaning</th></tr>
@@ -124,7 +124,7 @@ public-ready fresh-history apply path/to/repo path/to/new-public-repo</code></pr
 
       <h2 id="fix">When a check does not pass</h2>
       <p>Each line names the check and, where it can, the <code>file:line</code>. Fix it, then run again.</p>
-      <div class="scroll" tabindex="0">
+      <div class="scroll" tabindex="0" role="region" aria-label="How to fix checks that do not pass">
         <table>
           <thead>
             <tr><th scope="col">Line says</th><th scope="col">What to do</th></tr>
@@ -149,7 +149,7 @@ public-ready fresh-history apply path/to/repo path/to/new-public-repo</code></pr
       </ul>
 
       <h2 id="checks">Checks</h2>
-      <div class="scroll" tabindex="0">
+      <div class="scroll" tabindex="0" role="region" aria-label="Checks">
         <table>
           <thead>
             <tr><th scope="col">Id</th><th scope="col">What it looks at</th></tr>
