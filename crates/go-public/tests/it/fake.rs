@@ -33,6 +33,10 @@ pub struct Github {
     /// How many writes of a setting fail first, and with what.
     pub failing: Cell<usize>,
     pub error: RefCell<String>,
+    /// The switch to public fails with this.
+    pub flip_error: RefCell<Option<String>>,
+    /// The write to this path is answered as done but does not take; a ruleset is stored as disabled.
+    pub ignored: RefCell<Option<&'static str>>,
     pub scanning: Cell<bool>,
     pub reports: Cell<bool>,
     pub approval: Cell<bool>,
@@ -60,6 +64,17 @@ impl Github {
     }
 
     fn repo(&self, slug: &str, path: &str, write: bool, body: &Value) -> Result<Value, String> {
+        let ignored = write && *self.ignored.borrow() == Some(path);
+        let write = write && !ignored;
+        if ignored && path == "/rulesets" {
+            let mut off = body.clone();
+            off["enforcement"] = json!("disabled");
+            self.rulesets.borrow_mut().push(off);
+            return Ok(Value::Null);
+        }
+        if ignored && path.starts_with("/actions/variables/") {
+            return Ok(Value::Null);
+        }
         if path.starts_with("/actions/variables/") {
             if self.variables_hidden.get() {
                 return Err("gh: Forbidden (HTTP 403)".to_owned());
@@ -145,6 +160,9 @@ impl World for Github {
     fn gh(&self, args: &[&str], stdin: Option<&str>) -> Result<String, String> {
         self.calls.borrow_mut().push(args.join(" "));
         if let ["repo", "edit", slug, ..] = args {
+            if let Some(why) = self.flip_error.borrow().clone() {
+                return Err(why);
+            }
             self.public.borrow_mut().push((*slug).to_owned());
             return Ok(String::new());
         }

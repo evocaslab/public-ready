@@ -22,6 +22,23 @@ fn the_variable_goes_before_the_switch() {
 }
 
 #[test]
+fn a_deleted_variable_that_still_reads_back_stops_the_switch() {
+    let place = Place::new();
+    place.github.variable.replace(Some("box".to_owned()));
+    place
+        .github
+        .ignored
+        .replace(Some("/actions/variables/RUNNER"));
+    place.config("drop_variables = [\"RUNNER\"]");
+    let (code, out) = place.run(&[DEMO, "--apply"]);
+    assert_eq!(code, 1, "{out}");
+    let why = "the RUNNER variable was deleted but still reads back as set";
+    assert!(out.contains(why), "{out}");
+    assert!(place.github.public.borrow().is_empty(), "{out}");
+    assert!(!out.contains("removed: "), "{out}");
+}
+
+#[test]
 fn a_group_that_serves_the_repo_or_cannot_be_read_refuses() {
     let group = |name: &str, seen: &str, public: bool| json!({"id": 3, "name": name, "visibility": seen, "allows_public_repositories": public});
     for (groups, why) in [

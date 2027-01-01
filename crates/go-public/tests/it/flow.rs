@@ -241,6 +241,66 @@ fn a_command_of_the_config_sees_which_repos_are_public() {
 }
 
 #[test]
+fn a_failed_switch_keeps_it_private_and_sets_nothing() {
+    let place = Place::new();
+    let error = "gh: Forbidden (HTTP 403)".to_owned();
+    place.github.flip_error.replace(Some(error));
+    let (code, out) = place.run(&APPLY);
+    assert_eq!(
+        (code, place.github.writes()),
+        (1, vec![FLIP.to_owned()]),
+        "{out}"
+    );
+    assert!(place.github.public.borrow().is_empty(), "{out}");
+    let why = "gh could not make it public (gh: Forbidden (HTTP 403))";
+    assert!(out.contains(why), "{out}");
+    assert!(
+        !out.contains("public: acme/demo") && !out.contains("done: "),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_setting_that_does_not_read_back_is_not_called_on() {
+    for (path, name) in [
+        ("", "secret scanning and push protection"),
+        (
+            "/private-vulnerability-reporting",
+            "private vulnerability reports",
+        ),
+        (
+            "/actions/permissions/fork-pr-contributor-approval",
+            "approval for outside contributors' workflow runs",
+        ),
+    ] {
+        let place = Place::new();
+        place.github.ignored.replace(Some(path));
+        let (code, out) = place.run(&APPLY);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("it was set but does not read back as on"),
+            "{out}"
+        );
+        assert!(!out.contains(&format!("on: {name}\n")), "{out}");
+        assert!(!out.contains("done: "), "{out}");
+    }
+}
+
+#[test]
+fn a_ruleset_that_does_not_read_back_as_active_is_not_called_on() {
+    let place = Place::new();
+    place.github.ignored.replace(Some("/rulesets"));
+    let (code, out) = place.run(&APPLY);
+    assert_eq!(code, 1, "{out}");
+    let why = "it was set but does not read back as active";
+    assert!(out.contains(why), "{out}");
+    assert!(
+        !out.contains("on: ruleset") && !out.contains("done: "),
+        "{out}"
+    );
+}
+
+#[test]
 fn an_inactive_ruleset_is_not_called_protected() {
     let place = Place::new();
     let off = json!({"name": "default branch protected", "enforcement": "disabled"});
