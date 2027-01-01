@@ -84,7 +84,7 @@ fn slug(repo: &Path) -> String {
 pub fn commands(repo: &Path, target: &str) -> Vec<String> {
     let slug = slug(repo);
     vec![
-        format!("cd {target} && just repos-public-ready {target}"),
+        format!("public-ready check {target}"),
         format!(
             "gh repo create {slug}-public --private --source {target} --push   # rename as the brand says"
         ),

@@ -88,7 +88,7 @@ pub fn client_names(repo: &Path, options: &Options) -> io::Result<Outcome> {
     );
     let listed = options.client_names.as_deref().unwrap_or_default();
     let needles = Needles::new(listed, &own)?;
-    let history = scan::published(repo, options, !listed.is_empty(), &|_, line| {
+    let history = scan::published(repo, options, true, &|_, line| {
         needles.found(line).into_iter().collect()
     })?;
     let mut gaps = Vec::new();

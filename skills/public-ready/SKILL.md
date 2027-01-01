@@ -16,7 +16,8 @@ read its report. The tool is read-only and uses no LLM.
 public-ready check . --json
 ```
 
-- `--offline` reads nothing from the network; the GitHub and docs site checks then say `unknown`.
+- `--offline` reads nothing from the network; the GitHub, docs site, `community-files` and (with an `origin`)
+  history checks then say `unknown`.
 - `--quick` runs only the cheap checks. It is not proof of readiness.
 - `public-ready agent-help` prints the commands, report keys and exit codes of the installed version.
 

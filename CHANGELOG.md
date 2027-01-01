@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `emails` no longer misses an address right after an escaped `\n`, `\r` or `\t` in a string.
+- `client-names` reads `origin`'s other refs for tailnet hosts also without a `--client-names` list.
+- `fresh-history` names `public-ready check` as the next step instead of a recipe the repo does not have.
 - New program `go-public`: makes a GitHub repo public only after its checks pass, then turns on secret scanning, push
   protection, private vulnerability reports, approval of outside workflow runs and a ruleset, and reads each back. A
   dry run unless `--apply`; your own checks and steps come from `--config FILE`. `public-ready` still only reads.
