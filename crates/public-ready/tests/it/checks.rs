@@ -468,7 +468,6 @@ fn redaction_leaves_no_tail_of_a_longer_private_name() {
     let detail = rows
         .iter()
         .find(|row| row.id == "self-hosted")
-        .map(|row| row.outcome.detail.as_str())
-        .unwrap_or_default();
+        .map_or_default(|row| row.outcome.detail.as_str());
     assert!(detail.contains("workflows/[redacted].yml:3"), "{detail}");
 }
