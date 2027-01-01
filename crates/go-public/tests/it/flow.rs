@@ -137,6 +137,13 @@ fn a_repo_github_calls_otherwise_is_refused() {
 }
 
 #[test]
+fn a_repo_without_visibility_is_refused() {
+    let place = Place::new();
+    place.github.visibility_hidden.set(true);
+    place.refuses(&APPLY, "GitHub does not say whether it is public");
+}
+
+#[test]
 fn a_required_check_without_a_job_is_refused_before_the_switch() {
     let place = Place::new();
     place.config("required_checks = [\"gate\", \"tests\"]");
