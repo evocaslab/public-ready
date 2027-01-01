@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `self-hosted` judges a workflow of another repo that is public and pinned by a full commit sha, with the values the
+  call passes, instead of answering `unknown`. It reads GitHub, so `--offline` and `--quick` still answer `unknown`.
 - `package-names` is `ok` (n.a.) for a repo with no package manifest at all, no longer `unknown`: there is no name to
   read. A manifest that does not parse is still `unknown`.
 - `public-profile`: a relative `--registry` path now makes the `security-allow.yaml` (`--osv-allow`) path absolute
