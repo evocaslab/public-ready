@@ -8,7 +8,7 @@ use crate::common::{
 };
 use public_ready::checks::{emails, license_readme, private_paths};
 use public_ready::runners::self_hosted;
-use public_ready::{Options, State};
+use public_ready::{Options, State, run_checks};
 use tempfile::tempdir;
 
 /// The tracked files and commit identities only, so no test reads the network.
@@ -455,4 +455,16 @@ fn hosted_runner_passes() {
         "{}",
         result.detail
     );
+}
+
+#[test]
+fn redaction_leaves_no_tail_of_a_longer_private_name() {
+    let tmp = tempdir().expect("tempdir");
+    let files = [("notes/acme/secret-repo.md", "see acme/secret-repo\n")];
+    let repo = make_repo(tmp.path(), &files, "demo-app");
+    let rows = run_checks(&repo, &quick(&["acme", "acme/secret-repo"]));
+    let all: Vec<&str> = rows.iter().map(|row| row.outcome.detail.as_str()).collect();
+    let all = all.join("\n");
+    assert!(all.contains("[redacted]"), "{all}");
+    assert!(!all.contains("secret-repo"), "{all}");
 }

@@ -448,3 +448,25 @@ fn descriptions_default_to_registry_owners_and_compare_with_the_registry() {
     assert_eq!(code, 1);
     assert!(out.contains("fail    acme/good: differs from the registry description"));
 }
+
+#[test]
+fn a_plain_folder_is_an_error_and_not_an_empty_repo() {
+    let tmp = tempdir().expect("temp dir");
+    fs::write(tmp.path().join("a.txt"), "one\n").expect("write file");
+    let folder = tmp.path().to_str().expect("utf-8 path");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let planned = fresh_history::plan(folder, tmp.path(), &mut out, &mut err);
+    assert!(planned.is_err(), "{planned:?} {}", text(&out));
+    assert!(public_ready::git::tracked_text(tmp.path()).is_err());
+}
+
+#[test]
+fn descriptions_without_an_owner_are_unknown() {
+    let tmp = tempdir().expect("temp dir");
+    for registry in [None, Some(tmp.path())] {
+        let (code, out) = describe(&[], registry, &Listing(Vec::new()));
+        assert_eq!(code, 2, "{out}");
+        assert!(out.starts_with("unknown descriptions: no owner"), "{out}");
+        assert!(out.ends_with("UNKNOWN descriptions: 0 bad, 0 owner(s) unread\n"));
+    }
+}

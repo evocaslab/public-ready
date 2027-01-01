@@ -132,3 +132,18 @@ fn brand_files_must_stay_out_of_packages() {
     let py = outcome_with(&[brand, ("pyproject.toml", python)], Some(0));
     assert!(py.detail.contains("pyproject.toml"), "{}", py.detail);
 }
+
+#[test]
+fn a_copyright_line_without_the_sign_counts() {
+    for line in ["Copyright 2026 ACME\n", "Copyright 2020-2026, ACME\n"] {
+        let outcome = outcome_with(&[("LICENSE-MIT", line)], Some(0));
+        assert_eq!(outcome.state, State::Ok, "{line}: {}", outcome.detail);
+    }
+    let disclaimer = "COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM\n";
+    let outcome = outcome_with(&[("LICENSE-MIT", disclaimer)], Some(0));
+    assert!(
+        outcome.detail.contains("no copyright line"),
+        "{}",
+        outcome.detail
+    );
+}

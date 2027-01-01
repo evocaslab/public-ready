@@ -161,3 +161,11 @@ fn the_command_exits_1_on_a_hit_and_2_without_a_list() {
     );
     assert_eq!(run(&["rules"]).status.code(), Some(0));
 }
+
+#[test]
+fn a_pattern_with_a_dotted_or_dotless_i_matches_the_text_it_spells() {
+    for pattern in ["\u{130}ris", "\u{131}ris"] {
+        let list = deny(&format!("patterns = ['{pattern}']"));
+        assert_eq!(list.scan(&format!("{pattern}\nIris")), [(1, 1), (2, 1)]);
+    }
+}
