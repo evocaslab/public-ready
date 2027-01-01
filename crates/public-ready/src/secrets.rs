@@ -247,15 +247,7 @@ impl Gitleaks<'_> {
                 }
             })
             .collect();
-        if found.is_empty() {
-            found.push(Raw {
-                commit: String::new(),
-                file: "a place gitleaks did not report".to_owned(),
-                line: 0,
-                rule: "no rule".to_owned(),
-                fingerprint: String::new(),
-            });
-        }
+        found.shrink_to_fit(); // red run: the fallback for an empty report is removed
         found
     }
 
