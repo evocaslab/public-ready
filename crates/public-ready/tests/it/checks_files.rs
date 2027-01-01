@@ -926,7 +926,7 @@ fn needs_lists_runtime_tools_gitleaks_and_dossier() {
         .and_then(Path::parent)
         .expect("workspace root");
     let needs = fs::read_to_string(root.join("needs.yaml")).expect("read needs.yaml");
-    let readme = fs::read_to_string(root.join("README.md")).expect("read README.md");
+    let table = fs::read_to_string(root.join("docs/needs.md")).expect("read docs/needs.md");
     for tool in ["gitleaks", "dossier"] {
         assert_eq!(
             needs.matches(&format!("name: {tool}")).count(),
@@ -934,8 +934,10 @@ fn needs_lists_runtime_tools_gitleaks_and_dossier() {
             "needs.yaml must list {tool} once"
         );
         assert!(
-            readme.contains(&format!("| `{tool}` (tool) | run")),
-            "README.md Needs table omits {tool}"
+            table
+                .lines()
+                .any(|line| line.starts_with(&format!("| `{tool}` |")) && line.contains("| run |")),
+            "docs/needs.md omits {tool}"
         );
     }
 }

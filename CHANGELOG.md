@@ -14,6 +14,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 - `dossier` and `readme-current`: when the `dossier` binary is missing, the `unknown` hint now says to install
   `dossier` 0.7.0 or later instead of naming a nonexistent `just setup-extras` recipe.
 - `workflows` ignores `#` comment lines, and `agent-entry` checks tracked files so an untracked `AGENTS.md` fails.
+- Docs: the README is a short front page; the checks, configuration, other commands and needs are in `docs/` pages.
 - Docs: `WHY.md`, linked from the README, says why `public-ready` exists, when to use another tool and how it compares.
 - `public-profile`: a failing line now names up to five findings (rule or advisory id and path, worst severity first,
   never the message); the state and the exit code stay the same.
