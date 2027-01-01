@@ -85,10 +85,10 @@ public-ready 0.1.0 (439b3b7)</code></pre>
       <pre tabindex="0"><code>public-ready check path/to/repo</code></pre>
       <p>A shortened run on this tool's own repository, offline:</p>
       <pre tabindex="0" aria-label="Output of an offline run"><code><span class="cmd">$ public-ready check public-ready --offline</span>
-<span class="ok">ok</span>      history-secrets    no finding in the whole history
-<span class="ok">ok</span>      private-paths      79 tracked files clean
+<span class="unknown">unknown</span> history-secrets    nothing found, but origin's other refs not read (--offline)
+<span class="unknown">unknown</span> private-paths      nothing found, but origin's other refs not read (--offline); no private names (--private-names is missing or empty): they were not looked for
 <span class="unknown">unknown</span> client-names       no --client-names list: only tailnet hosts were looked for, none found
-<span class="ok">ok</span>      emails             tracked files and commit identities use safe domains only
+<span class="unknown">unknown</span> emails             nothing found, but origin's other refs not read (--offline)
 <span class="ok">ok</span>      license-readme     LICENSE and README.md
 ...
 <span class="unknown">unknown</span> github-settings    offline: not read
