@@ -34,6 +34,8 @@ struct Target {
     public: bool,
     /// Origin's refs before the checks; `None` when no check can run.
     tips: Option<String>,
+    /// Every setting of a public repo read back as on.
+    protected: bool,
     bad: bool,
 }
 
@@ -96,6 +98,7 @@ fn given(cli: &Cli) -> Result<(Config, Vec<Target>), String> {
             clone: cli.clone.clone().unwrap_or_else(|| cli.clones.join(slug)),
             public: false,
             tips: None,
+            protected: false,
             bad: false,
         });
     }
@@ -131,7 +134,8 @@ impl Call<'_> {
         if self.apply {
             for index in all.clone() {
                 let target = &self.targets[index];
-                if target.public && !target.bad {
+                // also when its clone was refused: the settings do not depend on the clone
+                if target.public {
                     let line =
                         format!("already public: {}; finishing what is missing", target.slug);
                     self.say(&line)?;
@@ -204,8 +208,7 @@ impl Call<'_> {
         if self.targets[index].tips.is_none() {
             return Ok(()); // nothing to trust a check with; already refused
         }
-        let (public, was_bad) = (self.targets[index].public, self.targets[index].bad);
-        let secured = self.apply && public && !was_bad;
+        let (public, secured) = (self.targets[index].public, self.targets[index].protected);
         let mut found = self.ready(index, public && !self.apply)?;
         for hook in self.config.checks.clone() {
             let (ok, said) = self.command(index, &hook.run);
@@ -326,6 +329,8 @@ impl Call<'_> {
                 Ok(Some(value)) => self.say(&format!(
                     "removed: the {name} variable of {slug} (to restore: gh variable set {name} -R {slug} --body '{value}')"
                 ))?,
+                // a public repo still gets its protection below
+                Err(why) if self.targets[index].public => self.refuse(index, &why)?,
                 Err(why) => return self.refuse(index, &why),
             }
         }
@@ -340,10 +345,12 @@ impl Call<'_> {
             self.hook(index, &hook)?;
         }
         let config = self.config.clone();
+        let clone = self.targets[index].clone.clone();
         let mut say = |line: &str| self.say(line).map_err(|why| why.to_string());
-        if let Err(what) = settings::secure(&repo, &config, &mut say) {
+        if let Err(what) = settings::secure(&repo, &clone, &config, &mut say) {
             return self.unfinished(index, &what);
         }
+        self.targets[index].protected = true;
         let left = self.runners_left(index, true);
         if !left.is_empty() {
             return self.unfinished(index, &left.join("; "));

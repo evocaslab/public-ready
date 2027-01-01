@@ -23,7 +23,6 @@ path = "src/main.rs"
 clap.workspace = true
 # The git reader and the workflow reader are shared with the checks.
 evocaslab-public-ready = { path = "../public-ready" }
-regex.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 

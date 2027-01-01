@@ -38,6 +38,8 @@ pub struct Github {
     pub approval: Cell<bool>,
     pub rulesets: RefCell<Vec<Value>>,
     pub variable: RefCell<Option<String>>,
+    /// The token may not read the variables.
+    pub variables_hidden: Cell<bool>,
     /// The organization's runner groups; `None`: the token may not read them.
     pub groups: RefCell<Option<Vec<Value>>>,
     pub run: RefCell<Option<Run>>,
@@ -59,6 +61,9 @@ impl Github {
 
     fn repo(&self, slug: &str, path: &str, write: bool, body: &Value) -> Result<Value, String> {
         if path.starts_with("/actions/variables/") {
+            if self.variables_hidden.get() {
+                return Err("gh: Forbidden (HTTP 403)".to_owned());
+            }
             if write {
                 self.variable.replace(None);
                 return Ok(Value::Null);

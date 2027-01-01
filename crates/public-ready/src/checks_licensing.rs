@@ -147,7 +147,11 @@ fn brand_in_packages(repo: &Path) -> io::Result<Vec<String>> {
             };
             // An `include` list decides alone; without one `exclude` has to name the folder.
             let ships = listed("include").unwrap_or_else(|| listed("exclude") != Some(true));
-            if ships {
+            // `publish = false` (or an empty list) is never published.
+            let private = package.get("publish").is_some_and(|publish| {
+                publish.as_bool() == Some(false) || publish.as_array().is_some_and(Vec::is_empty)
+            });
+            if !private && ships {
                 problems.push("Cargo.toml publishes brand/".to_owned());
             }
         }

@@ -268,3 +268,26 @@ fn a_ref_named_in_fetch_reaches_the_checks() {
     let (code, out) = place.run(&[DEMO]);
     assert_eq!(code, 0, "{out}");
 }
+
+#[test]
+fn a_public_repo_is_protected_even_when_its_clone_is_refused() {
+    let place = Place::new();
+    place.github.public.borrow_mut().push(DEMO.to_owned());
+    fs::write(place.clone_of(DEMO).join("new.txt"), "x").expect("a file");
+    let (code, out) = place.run(&APPLY);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("uncommitted changes"), "{out}");
+    assert!(place.github.protected(), "{out}");
+}
+
+#[test]
+fn a_public_repo_gets_no_ruleset_that_blocks_every_merge() {
+    let place = Place::new();
+    place.github.public.borrow_mut().push(DEMO.to_owned());
+    place.config("required_checks = [\"tests\"]");
+    let (code, out) = place.run(&APPLY);
+    assert_eq!(code, 1, "{out}");
+    assert!(place.github.scanning.get(), "{out}");
+    assert!(place.github.rulesets.borrow().is_empty(), "{out}");
+    assert!(out.contains("has the job tests"), "{out}");
+}

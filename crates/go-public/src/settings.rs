@@ -53,6 +53,7 @@ const SETTINGS: [Setting; 3] = [
 /// Turn on everything that is missing. The error names all that is still off, then why.
 pub fn secure(
     repo: &Repo<'_>,
+    clone: &Path,
     config: &Config,
     say: &mut dyn FnMut(&str) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -69,7 +70,7 @@ pub fn secure(
         })?;
         say(&line)?;
     }
-    let line = protect(repo, config).map_err(|why| format!("{ruleset} ({why})"))?;
+    let line = protect(repo, clone, config).map_err(|why| format!("{ruleset} ({why})"))?;
     say(&line)
 }
 
@@ -102,7 +103,7 @@ pub fn missing_jobs(clone: &Path, config: &Config) -> Result<Vec<String>, String
         .collect())
 }
 
-fn protect(repo: &Repo<'_>, config: &Config) -> Result<String, String> {
+fn protect(repo: &Repo<'_>, clone: &Path, config: &Config) -> Result<String, String> {
     let name = &config.ruleset;
     match enforcement(repo, name)?.as_deref() {
         Some("active") => return Ok(format!("already on: ruleset '{name}'")),
@@ -112,6 +113,10 @@ fn protect(repo: &Repo<'_>, config: &Config) -> Result<String, String> {
             ));
         }
         None => {}
+    }
+    let missing = missing_jobs(clone, config)?;
+    if !missing.is_empty() {
+        return Err(missing.join("; "));
     }
     repo.send("POST", "/rulesets", &ruleset(config))?;
     if enforcement(repo, name)?.as_deref() == Some("active") {

@@ -60,3 +60,15 @@ fn a_waiting_run_is_restarted_on_hosted_runners() {
         assert!(out.contains(expected), "{out}");
     }
 }
+
+#[test]
+fn a_variable_that_cannot_be_read_refuses_but_a_public_repo_is_still_protected() {
+    let place = Place::new();
+    place.config("drop_variables = [\"RUNNER\"]");
+    place.github.variables_hidden.set(true);
+    place.refuses(&[DEMO, "--apply"], "the RUNNER variable could not be read");
+    place.github.public.borrow_mut().push(DEMO.to_owned());
+    let (code, out) = place.run(&[DEMO, "--apply"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(place.github.protected(), "{out}");
+}
