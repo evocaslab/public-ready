@@ -5,6 +5,7 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `licensing`: a crate with `publish = false` or `publish = []` no longer fails for a `brand/` folder.
 - `self-hosted`: the line with `(github.event_name == 'schedule' || github.event.repository.private)`, for a workflow
   with a `schedule` trigger, now passes; the detail says to remove the `RUNNER` variable when going public.
 - `dossier` and `readme-current`: when the `dossier` binary is missing, the `unknown` hint now says to install
