@@ -37,6 +37,19 @@ UNKNOWN evocaslab/public-ready
 `--quick` runs only the five cheap checks. Exit code: 0 when all pass, 1 when any fails, 2 when none fails but some is
 unknown. `unknown` is never a pass.
 
+## Make it public
+
+`public-ready` only reads. The second program of this repo, [`go-public`](crates/go-public/README.md), makes the change:
+it runs the checks, makes the repo public, and turns on secret scanning, push protection, private reports and a ruleset.
+Without `--apply` it only says what it would do:
+
+```bash
+cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab-go-public
+go-public OWNER/REPO --clone ../some-repo
+```
+
+An AI agent may run it without `--apply`. Making a repo public cannot be undone, so `--apply` is a person's decision.
+
 ## Docs 📚
 
 - [Usage](docs/usage.md): flags, exit codes, JSON and OmmaScore output, the other commands.

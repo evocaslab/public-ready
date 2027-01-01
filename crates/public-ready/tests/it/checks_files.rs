@@ -934,7 +934,9 @@ fn needs_lists_runtime_tools_gitleaks_and_dossier() {
             "needs.yaml must list {tool} once"
         );
         assert!(
-            table.contains(&format!("| `{tool}` (tool) | run")),
+            table
+                .lines()
+                .any(|line| line.starts_with(&format!("| `{tool}` |")) && line.contains("| run |")),
             "docs/needs.md omits {tool}"
         );
     }

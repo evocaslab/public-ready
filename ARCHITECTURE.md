@@ -41,7 +41,22 @@ All paths are under `crates/public-ready/src/`.
 | `identity_leak.rs` | `identity-leak`: commit names and e-mails that name a machine |
 | `descriptions.rs` | `descriptions`: GitHub descriptions of public repos |
 
+`crates/go-public/src/` is the second program. It uses the library above for git and the workflows, and runs
+`public-ready` as a program:
+
+| File | Holds |
+| --- | --- |
+| `lib.rs` | the order of the checks and steps, and every output line |
+| `cli.rs`, `config.rs` | the command line and the `--config` file |
+| `clone.rs` | whether the clone is exactly what would go public, and origin's refs |
+| `github.rs` | `gh` behind a trait, and the waiting while GitHub has the repo locked |
+| `settings.rs` | the security settings and the ruleset |
+| `runners.rs` | Actions variables, runner groups and waiting runs |
+
 ## Invariants
+
+- `public-ready` never changes GitHub; only `go-public --apply` does. `go-public` makes nothing public when a check
+  fails, cannot run, or origin changed since the checks began.
 
 - A check that cannot run is `unknown`, never `ok`.
 - A finding names the file and line, never the secret, address or name found.

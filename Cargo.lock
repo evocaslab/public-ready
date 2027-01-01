@@ -207,6 +207,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "evocaslab-go-public"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "evocaslab-public-ready",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "evocaslab-public-ready"
 version = "0.2.0"
 dependencies = [

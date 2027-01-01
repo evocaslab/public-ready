@@ -33,4 +33,6 @@ mod ommascore;
 #[cfg(test)]
 mod private_names;
 #[cfg(test)]
+mod pull_request_jobs;
+#[cfg(test)]
 mod repo_name_match;
