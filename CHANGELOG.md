@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- New program `go-public`: makes a GitHub repo public only after its checks pass, then turns on secret scanning, push
+  protection, private vulnerability reports, approval of outside workflow runs and a ruleset, and reads each back. A
+  dry run unless `--apply`; your own checks and steps come from `--config FILE`. `public-ready` still only reads.
 - `self-hosted`: the line with `(github.event_name == 'schedule' || github.event.repository.private)`, for a workflow
   with a `schedule` trigger, now passes; the detail says to remove the `RUNNER` variable when going public.
 - `dossier` and `readme-current`: when the `dossier` binary is missing, the `unknown` hint now says to install

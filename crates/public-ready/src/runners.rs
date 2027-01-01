@@ -208,15 +208,39 @@ impl Judge<'_> {
     }
 }
 
-/// Whether `on:` names `workflow_call`, as a word, a list item or a key.
-fn is_reusable(root: &Node) -> bool {
-    let called =
-        |node: &Node| matches!(&node.value, Value::Scalar(name) if name == "workflow_call");
+/// Whether `on:` names `event`, as a word, a list item or a key.
+fn runs_on_event(root: &Node, event: &str) -> bool {
+    let named = |node: &Node| matches!(&node.value, Value::Scalar(name) if name == event);
     root.get("on").is_some_and(|on| match &on.value {
-        Value::Scalar(_) => called(on),
-        Value::Seq(items) => items.iter().any(called),
-        Value::Map(_) => on.get("workflow_call").is_some(),
+        Value::Scalar(_) => named(on),
+        Value::Seq(items) => items.iter().any(named),
+        Value::Map(_) => on.get(event).is_some(),
     })
+}
+
+/// The check names of every job in a workflow that runs on pull requests: what a ruleset can require. A job that calls
+/// another workflow reports other names, so it is left out. A workflow that is not valid YAML is an error.
+pub fn pull_request_jobs(repo: &Path) -> io::Result<BTreeSet<String>> {
+    let workflow = pattern(r"^\.github/workflows/[^/]*\.ya?ml$")?;
+    let (files, _) = tracked_read(repo)?;
+    let mut names = BTreeSet::new();
+    for file in files.iter().filter(|file| workflow.is_match(&file.name)) {
+        let root = parse(&file.text)
+            .ok_or_else(|| io::Error::other(format!("{} is not valid YAML", file.name)))?;
+        if !runs_on_event(&root, "pull_request") {
+            continue;
+        }
+        if let Some(Value::Map(jobs)) = root.get("jobs").map(|node| &node.value) {
+            for (key, job) in jobs.iter().filter(|(_, job)| job.get("uses").is_none()) {
+                let named = job.get("name").map(|node| &node.value);
+                names.insert(match named {
+                    Some(Value::Scalar(name)) => name.clone(),
+                    _ => key.clone(),
+                });
+            }
+        }
+    }
+    Ok(names)
 }
 
 /// Every value `matrix.<key>` can take: the list under `key` and the `include` entries.
@@ -277,7 +301,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
             hosted: hosted.clone(),
             matrix: matrix.clone(),
             private_only: private_only.clone(),
-            reusable: is_reusable(&root),
+            reusable: runs_on_event(&root, "workflow_call"),
             scheduled: false,
             file: &file.name,
             bad: BTreeSet::new(),

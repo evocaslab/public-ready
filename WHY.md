@@ -39,6 +39,22 @@ Checked on 2026-12-31.
 | [OpenSSF Scorecard](https://github.com/ossf/scorecard) | Scores security practices such as pinned dependencies, branch protection, token permissions and signed releases. | Rates security practices, not whether private names or emails are in the history. | the repository is public and you want a security rating |
 | [REUSE tool](https://github.com/fsfe/reuse-tool) | Checks and adds per-file SPDX licence and copyright data, downloads licence texts and writes SPDX documents. | Licensing and copyright only. | licensing is the only thing to fix |
 
+## go-public
+
+`go-public` is a separate program because it changes things and `public-ready` promises not to. It joins three steps that
+exist apart: check the repo and its history, make it public, and turn on what only a public repo can have. Checked on
+2027-01-01.
+
+| Tool | What it does better | What it does not do of this job | Pick it instead when |
+| --- | --- | --- | --- |
+| [`gh repo edit --visibility`](https://cli.github.com/manual/gh_repo_edit) | The official command; `go-public` calls it. It can also turn on secret scanning and push protection. | Checks nothing in the repo; `gh ruleset` only views rulesets. | you have checked the repo and set it up by hand |
+| [Terraform GitHub provider](https://github.com/integrations/terraform-provider-github) | Keeps visibility, security settings and rulesets of many repos in code, with a plan and a state. | We found no check of the content or history in its repository documentation. | you manage a whole organization as code |
+| [safe-settings](https://github.com/github/safe-settings) | Applies an organization's settings and rulesets all the time and puts back manual changes. | Runs as a service or a scheduled job, not for one repo's one switch. | settings must stay the same after the switch |
+| [OpenSourceSafeCheck](https://github.com/SYA1N2007/OpenSourceSafeCheck) | A read-only check before open-sourcing. | Describes itself as read-only, so the switch and the settings stay yours. | you want a second opinion next to `public-ready` |
+
+What stays out of it: keeping settings in step later, creating repos, and making a repo private again (copies and forks
+made in between stay public).
+
 ## What stays out
 
 - **Live credential verification** (as [TruffleHog](https://github.com/trufflesecurity/trufflehog) does):
@@ -64,3 +80,7 @@ Checked on 2026-12-31.
 - <https://github.com/newren/git-filter-repo>
 - <https://github.com/github/git-sizer>
 - <https://github.com/oss-review-toolkit/ort>
+- <https://github.com/cli/cli> (`repo edit` and `ruleset`)
+- <https://github.com/integrations/terraform-provider-github>
+- <https://github.com/github/safe-settings>
+- <https://github.com/SYA1N2007/OpenSourceSafeCheck>

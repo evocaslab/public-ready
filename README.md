@@ -80,6 +80,19 @@ pass.
 | 1 | `reject`: any fail, or coverage under 80 % |
 | 2 | `accept` with an `unknown` record; or undecidable (the repo or a names file cannot be read) |
 
+## Make it public
+
+`public-ready` only reads. The second program of this repo, [`go-public`](crates/go-public/README.md), makes the change:
+it runs the checks, makes the repo public, and turns on secret scanning, push protection, private reports and a ruleset.
+Without `--apply` it only says what it would do:
+
+```bash
+cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab-go-public
+go-public OWNER/REPO --clone ../some-repo
+```
+
+An AI agent may run it without `--apply`. Making a repo public cannot be undone, so `--apply` is a person's decision.
+
 ## Use with AI agents
 
 The skill [skills/public-ready/SKILL.md](skills/public-ready/SKILL.md) tells an agent how to run a check and read the
