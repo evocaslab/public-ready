@@ -457,7 +457,7 @@ fn a_plain_folder_is_an_error_and_not_an_empty_repo() {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let planned = fresh_history::plan(folder, tmp.path(), &mut out, &mut err);
     assert!(planned.is_err(), "{planned:?} {}", text(&out));
-    assert!(public_ready::git::tracked_text(tmp.path()).is_err());
+    public_ready::git::tracked_text(tmp.path()).unwrap_err();
 }
 
 #[test]
