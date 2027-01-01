@@ -5,5 +5,5 @@
 ## Docs
 
 - [Overview, install and use](https://docs.evocaslab.com/public-ready/): install with Cargo, example runs, exit codes, the list of checks
-- [README](https://raw.githubusercontent.com/evocaslab/public-ready/main/README.md): every flag, command and check in detail
+- [README](https://raw.githubusercontent.com/evocaslab/public-ready/main/README.md): install, first run and the links to every page
 - [Agent skill](https://raw.githubusercontent.com/evocaslab/public-ready/main/skills/public-ready/SKILL.md): how an assistant runs a check and reads the report

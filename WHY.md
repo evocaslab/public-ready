@@ -6,6 +6,18 @@ files and the git history. It checks for secrets, private repo names, client nam
 addresses, licences, workflows, documentation and GitHub settings. A finding names a place (`file:line`, or a commit
 and a file), never the leaked value.
 
+## In plain words
+
+`public-ready` is a pre-flight safety checklist to run before making a private code repository public. Because publishing
+a repository exposes its entire past, it scans both your current files and your commit history for accidental
+leaks—such as secrets, private or client names, personal email addresses, missing licenses, or missing documentation. It
+never edits your files and does not use AI; it simply prints one `ok`, `fail`, or `unknown` line per check, pointing to
+the exact file and line number when something needs attention. Any developer, team, or coding agent preparing to
+open-source a project can use it to catch mistakes before anyone else sees them.
+
+For example, running `public-ready check ../some-repo` might report `fail emails notes.txt:4` if a private email address
+is still in a tracked file, or end with `READY` when every check passes.
+
 ## When not to use it
 
 - You want ongoing repository structure, manifest and CI hygiene linting with auto-fixes and editor diagnostics: use

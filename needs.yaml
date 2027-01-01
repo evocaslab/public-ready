@@ -1,4 +1,4 @@
-# What this repo needs, by context. Schema: the `needs` app (`uv tool install evocaslab-needs==0.1.2`).
+# What this repo needs, by context. Schema: the `needs` app (`uv tool install evocaslab-needs==0.2.0`).
 # A command-line tool. Never a secret value.
 version: 1
 needs:

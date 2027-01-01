@@ -19,5 +19,6 @@ parts:
     exempt: a single command-line tool; the README, `--help` and `agent-help` are the help
   agents:
     present: [AGENTS.md, skills/public-ready/SKILL.md]
+readme_shape: {max_lines: 100, strict: true}
 boundaries: # no network library and no async runtime: cargo-deny bans those crates (deny.toml)
   cmd: [cargo, deny, --locked, check, bans]
