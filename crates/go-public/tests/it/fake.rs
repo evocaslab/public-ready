@@ -49,6 +49,8 @@ pub struct Github {
     pub run: RefCell<Option<Run>>,
     /// The name GitHub answers with, when it is not the one asked for.
     pub renamed: RefCell<Option<String>>,
+    /// Omit `visibility` from the repo answer.
+    pub visibility_hidden: Cell<bool>,
 }
 
 impl Github {
@@ -104,7 +106,7 @@ impl Github {
                 };
                 let public = self.public.borrow().iter().any(|one| one == slug);
                 let renamed = self.renamed.borrow().clone();
-                json!({
+                let mut answer = json!({
                     "full_name": renamed.unwrap_or_else(|| slug.to_owned()),
                     "visibility": if public { "public" } else { "private" },
                     "default_branch": "main",
@@ -112,7 +114,13 @@ impl Github {
                         "secret_scanning": {"status": word},
                         "secret_scanning_push_protection": {"status": word},
                     },
-                })
+                });
+                if self.visibility_hidden.get()
+                    && let Some(fields) = answer.as_object_mut()
+                {
+                    fields.remove("visibility");
+                }
+                answer
             }
             "/private-vulnerability-reporting" => {
                 self.reports.set(self.reports.get() || write);
