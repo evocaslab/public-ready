@@ -394,20 +394,23 @@ pub fn emails(repo: &Path, options: &Options) -> io::Result<Outcome> {
 
 /// `detail` without any private name, client name or personal address, so no finding repeats one.
 pub(crate) fn redacted(detail: &str, options: &Options) -> String {
-    let mut wanted: Vec<String> = options
+    let mut names: Vec<(usize, String)> = options
         .private_names
         .iter()
         .filter(|name| !name.is_empty())
-        .map(|name| regex::escape(name))
+        .map(|name| (name.len(), regex::escape(name)))
         .collect();
-    wanted.extend(
+    names.extend(
         options
             .client_names
             .iter()
             .flatten()
             .filter(|name| name.len() >= 4)
-            .map(|name| format!(r"\b{}\b", regex::escape(name))),
+            .map(|name| (name.len(), format!(r"\b{}\b", regex::escape(name)))),
     );
+    // The first alternative that matches wins: a shorter name first would leave the tail of a longer one.
+    names.sort_by_key(|(length, _)| std::cmp::Reverse(*length));
+    let wanted: Vec<String> = names.into_iter().map(|(_, name)| name).collect();
     let mut text = detail.to_owned();
     if !wanted.is_empty()
         && let Ok(names) = pattern(&format!("(?i){}", wanted.join("|")))
