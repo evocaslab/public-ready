@@ -246,6 +246,69 @@ fn public_profile_accepts_relative_scanner_and_rules_paths() {
 }
 
 #[test]
+fn public_profile_accepts_relative_registry_allow_list() {
+    let tmp = tempdir().expect("tempdir");
+    let rules = rules_dir(tmp.path());
+    assert!(rules.is_dir());
+    let reg = tmp.path().join("registry");
+    fs::create_dir_all(&reg).expect("create registry");
+    fs::write(reg.join("security-allow.yaml"), "entries: []\n").expect("write allow list");
+    let seen = tmp.path().join("osv_allow.txt");
+    let scanner = tmp.path().join("scanner");
+    script(
+        &scanner,
+        &format!(
+            concat!(
+                "allow=''\n",
+                "while [ \"$#\" -gt 0 ]; do\n",
+                "  if [ \"$1\" = \"--osv-allow\" ]; then\n",
+                "    allow=\"$2\"\n",
+                "  fi\n",
+                "  shift\n",
+                "done\n",
+                "printf '%s' \"$allow\" > '{}'\n",
+                "test -n \"$allow\" || {{ echo 'missing --osv-allow' >&2; exit 2; }}\n",
+                "test -f \"$allow\" || {{ echo \"missing $allow\" >&2; exit 2; }}\n",
+                "cat \"$allow\" >/dev/null || {{ echo \"cannot open $allow\" >&2; exit 2; }}\n",
+                "echo '{{\"findings\":[]}}'",
+            ),
+            seen.display()
+        ),
+    );
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_public-ready"))
+        .current_dir(tmp.path())
+        .args([
+            "check",
+            repo.to_str().expect("utf-8 path"),
+            "--offline",
+            "--registry",
+            "./registry",
+            "--scanner",
+            "./scanner",
+            "--rules",
+            "./rules",
+        ])
+        .output()
+        .expect("the binary runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("ok      public-profile"),
+        "expected public-profile ok, got:\n{text}"
+    );
+    let recorded = fs::read_to_string(&seen).expect("recorded --osv-allow");
+    let recorded_path = Path::new(&recorded);
+    assert!(
+        recorded_path.is_absolute(),
+        "expected absolute path, got {recorded}"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join(recorded_path)).expect("allow list opens from repo"),
+        "entries: []\n"
+    );
+}
+
+#[test]
 fn public_profile_without_json_is_unknown() {
     let tmp = tempdir().expect("tempdir");
     let rules = rules_dir(tmp.path());

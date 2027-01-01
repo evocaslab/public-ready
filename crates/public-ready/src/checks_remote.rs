@@ -427,7 +427,7 @@ pub fn public_profile(
         .args(["--preset", "public", "--format", "result"])
         .current_dir(repo);
     if let (Some(registry), Some(slug)) = (registry, slug.as_deref()) {
-        let allow = registry.join("security-allow.yaml");
+        let allow = std::path::absolute(registry.join("security-allow.yaml"))?;
         if allow.is_file() {
             // Accepted advisories (reason and expiry each) for this repo; secrets can never be listed there.
             command
