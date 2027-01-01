@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use crate::fake::{Place, Run};
+use crate::fake::{LOCKED, Place, Run};
 
 const DEMO: &str = "acme/demo";
 
@@ -88,4 +88,16 @@ fn a_variable_that_cannot_be_read_refuses_but_a_public_repo_is_still_protected()
     let (code, out) = place.run(&[DEMO, "--apply"]);
     assert_eq!(code, 1, "{out}");
     assert!(place.github.protected(), "{out}");
+}
+
+#[test]
+fn unset_variables_do_not_use_up_the_pauses_of_a_locked_repo() {
+    let place = Place::new();
+    let names: Vec<String> = (0..8).map(|n| format!("\"UNSET_{n}\"")).collect();
+    place.config(&format!("drop_variables = [{}]", names.join(", ")));
+    place.github.error.replace(LOCKED.to_owned());
+    place.github.failing.set(2);
+    let (code, out) = place.run(&["acme/demo", "--apply"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(*place.github.paused.borrow(), [5, 10], "{out}");
 }

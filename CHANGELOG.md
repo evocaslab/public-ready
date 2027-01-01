@@ -5,6 +5,21 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `self-hosted` judges a workflow of another repo that is public and pinned by a full commit sha, with the values the
+  call passes, instead of answering `unknown`. It reads GitHub, so `--offline` and `--quick` still answer `unknown`.
+- New check `old-runs`: a private repo with an Actions run on a self-hosted runner fails, since the run and the
+  runner's name become readable with the repo. It only reports the run ids.
+- `package-names` is `ok` (n.a.) for a repo with no package manifest at all, no longer `unknown`: there is no name to
+  read. A manifest that does not parse is still `unknown`.
+- `public-profile`: a relative `--registry` path now makes the `security-allow.yaml` (`--osv-allow`) path absolute
+  before running the scanner inside the checked repo.
+- A private name inside a longer one no longer leaves the longer one's tail in a redacted detail, and a deny-list
+  pattern with a dotted or dotless `i` now matches.
+- A folder that is not a git repo is an error for `fresh-history` and `unknown` for the checks that read tracked files,
+  no longer an empty repo.
+- `licensing` accepts `Copyright <year> <owner>` without `(c)`.
+- `descriptions` with no owner to read prints `unknown` and exits 2, no longer `OK`.
+- `go-public`: other `gh` errors no longer use up the waits for a locked repo.
 - `names` filters `variants/` before checking whether a repo has a binary crate, `ai-disclosure` skips fenced code
   blocks when looking for headings, and `public-profile` makes relative `--scanner` and `--rules` paths absolute
   before running inside the checked repo.

@@ -433,11 +433,13 @@ fn agent_integration_wants_the_cli_contract_in_the_skill() {
 }
 
 #[test]
-fn no_manifest_is_not_applicable_for_names_and_unknown_for_package_names() {
+fn no_manifest_is_not_applicable_for_names_and_package_names() {
     let tmp = tempdir().expect("tempdir");
     let repo = make_repo(tmp.path(), &GOOD, "demo-app");
     assert_eq!(state_of(names(&repo)).state, State::Ok);
-    assert_eq!(state_of(package_names(&repo)).state, State::Unknown);
+    let result = state_of(package_names(&repo));
+    assert_eq!(result.state, State::Ok);
+    assert!(result.detail.starts_with("n.a.: "), "{}", result.detail);
 }
 
 #[test]

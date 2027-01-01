@@ -3,6 +3,8 @@
 //! The modules are `cfg(test)` so clippy treats their helpers as test code (clippy.toml allows `expect` there).
 
 #[cfg(test)]
+mod called_workflows;
+#[cfg(test)]
 mod checks;
 #[cfg(test)]
 mod checks_community;

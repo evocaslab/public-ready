@@ -103,7 +103,7 @@ pub struct Row {
 }
 
 /// Every check id in output order, the same order as `public_ready.py`.
-pub const CHECK_IDS: [&str; 26] = [
+pub const CHECK_IDS: [&str; 27] = [
     "history-secrets",
     "private-paths",
     "client-names",
@@ -129,6 +129,7 @@ pub const CHECK_IDS: [&str; 26] = [
     "registry-plan",
     "github-description",
     "github-settings",
+    "old-runs",
     "docs-site",
 ];
 
@@ -141,7 +142,7 @@ pub struct Options {
     /// Client names that must not appear anywhere in the history, from the `--client-names` file; `None` (no file)
     /// makes a clean `client-names` print `unknown`.
     pub client_names: Option<Vec<String>>,
-    /// Do not read the network: `github-description`, `github-settings` and `docs-site` print `unknown`, and
+    /// Do not read the network: `github-description`, `github-settings`, `old-runs` and `docs-site` print `unknown`, and
     /// `community-files` reads the clone only.
     pub offline: bool,
     /// The registry folder (`shared/*.yaml`, optional `private/*.yaml` and `security-allow.yaml`); without it the
@@ -238,13 +239,21 @@ fn run_one(id: &str, repo: &Path, options: &Options) -> Outcome {
         "emails" => checks::emails(repo, options),
         "license-readme" => checks::license_readme(repo),
         "licensing" => checks_licensing::licensing(repo),
-        "self-hosted" => runners::self_hosted(repo),
+        "self-hosted" => self_hosted(repo, options),
         _ => match checks_remote::run(id, repo, options) {
             Some(result) => result,
             None => return Outcome::unknown("not ported yet"),
         },
     };
     result.unwrap_or_else(|error: io::Error| Outcome::unknown(format!("could not check: {error}")))
+}
+
+/// `self-hosted`, which reads a called workflow from GitHub unless the run keeps off the network.
+fn self_hosted(repo: &Path, options: &Options) -> io::Result<Outcome> {
+    let live = checks_remote::LiveRemote;
+    let remote: &dyn checks_remote::Remote = options.remote.as_deref().unwrap_or(&live);
+    let network = !(options.offline || options.quick);
+    runners::self_hosted_with(repo, network.then_some(remote))
 }
 
 /// The overall verdict word and the exit code (1 on any fail, 2 on any unknown, else 0).

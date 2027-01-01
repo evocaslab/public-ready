@@ -10,8 +10,8 @@ use std::sync::Mutex;
 
 use public_ready::State;
 use public_ready::checks_remote::{
-    Remote, description_problem, docs_site, github_description, github_settings, ommascan_scan,
-    public_profile, registry_entries, registry_plan,
+    Remote, description_problem, docs_site, github_description, github_settings, old_runs,
+    ommascan_scan, public_profile, registry_entries, registry_plan,
 };
 use serde_json::{Value, json};
 use tempfile::tempdir;
@@ -281,6 +281,69 @@ fn public_profile_accepts_a_relative_registry_folder() {
     assert!(
         text.contains("ok      public-profile"),
         "expected public-profile ok, got:\n{text}"
+    );
+}
+
+#[test]
+fn public_profile_accepts_relative_registry_allow_list() {
+    let tmp = tempdir().expect("tempdir");
+    let rules = rules_dir(tmp.path());
+    assert!(rules.is_dir());
+    let reg = tmp.path().join("registry");
+    fs::create_dir_all(&reg).expect("create registry");
+    fs::write(reg.join("security-allow.yaml"), "entries: []\n").expect("write allow list");
+    let seen = tmp.path().join("osv_allow.txt");
+    let scanner = tmp.path().join("scanner");
+    script(
+        &scanner,
+        &format!(
+            concat!(
+                "allow=''\n",
+                "while [ \"$#\" -gt 0 ]; do\n",
+                "  if [ \"$1\" = \"--osv-allow\" ]; then\n",
+                "    allow=\"$2\"\n",
+                "  fi\n",
+                "  shift\n",
+                "done\n",
+                "printf '%s' \"$allow\" > '{}'\n",
+                "test -n \"$allow\" || {{ echo 'missing --osv-allow' >&2; exit 2; }}\n",
+                "test -f \"$allow\" || {{ echo \"missing $allow\" >&2; exit 2; }}\n",
+                "cat \"$allow\" >/dev/null || {{ echo \"cannot open $allow\" >&2; exit 2; }}\n",
+                "echo '{{\"findings\":[]}}'",
+            ),
+            seen.display()
+        ),
+    );
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_public-ready"))
+        .current_dir(tmp.path())
+        .args([
+            "check",
+            repo.to_str().expect("utf-8 path"),
+            "--offline",
+            "--registry",
+            "./registry",
+            "--scanner",
+            "./scanner",
+            "--rules",
+            "./rules",
+        ])
+        .output()
+        .expect("the binary runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("ok      public-profile"),
+        "expected public-profile ok, got:\n{text}"
+    );
+    let recorded = fs::read_to_string(&seen).expect("recorded --osv-allow");
+    let recorded_path = Path::new(&recorded);
+    assert!(
+        recorded_path.is_absolute(),
+        "expected absolute path, got {recorded}"
+    );
+    assert_eq!(
+        fs::read_to_string(repo.join(recorded_path)).expect("allow list opens from repo"),
+        "entries: []\n"
     );
 }
 
@@ -1146,4 +1209,64 @@ fn ommascan_scan_still_sees_the_old_name() {
     );
     let found = ommascan_scan(&repo).expect("runs");
     assert_eq!(found.state, State::Ok);
+}
+
+const RUNS: &str = "actions/runs?per_page=100&page=1";
+const JOBS: &str = "actions/runs/7/jobs?filter=all&per_page=100";
+
+fn list(key: &str, total: u64, items: &Value) -> (u16, Option<Value>) {
+    (200, Some(json!({"total_count": total, key: items})))
+}
+
+/// `old-runs` of a private repo whose network answers `items`.
+fn old_runs_of(items: Vec<(&'static str, (u16, Option<Value>))>) -> public_ready::Outcome {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    old_runs(&repo, &Fake::new(private_meta(), statuses(items))).expect("runs")
+}
+
+#[test]
+fn old_runs_on_a_self_hosted_runner_fail_without_naming_it() {
+    for job in [
+        json!({"runner_group_name": "Default", "runner_name": "box-one", "labels": ["linux"]}),
+        json!({"runner_group_name": null, "labels": ["self-hosted"]}),
+    ] {
+        let found = old_runs_of(vec![
+            (RUNS, list("workflow_runs", 1, &json!([{"id": 7}]))),
+            (JOBS, list("jobs", 1, &json!([job]))),
+        ]);
+        assert_eq!(found.state, State::Fail);
+        assert!(found.detail.starts_with("1 run(s)"), "{}", found.detail);
+        assert!(found.detail.ends_with(": 7"), "{}", found.detail);
+        assert!(!found.detail.contains("box-one"), "{}", found.detail);
+    }
+}
+
+#[test]
+fn old_runs_that_are_hosted_or_absent_pass() {
+    let hosted = json!([
+        {"runner_group_name": "GitHub Actions", "labels": ["ubuntu-latest"]},
+        {"runner_group_name": "", "labels": ["ubuntu-latest"]},
+    ]);
+    let found = old_runs_of(vec![
+        (RUNS, list("workflow_runs", 1, &json!([{"id": 7}]))),
+        (JOBS, list("jobs", 2, &hosted)),
+    ]);
+    assert_eq!(found.state, State::Ok, "{}", found.detail);
+    let none = old_runs_of(vec![(RUNS, list("workflow_runs", 0, &json!([])))]);
+    assert_eq!(none.state, State::Ok, "{}", none.detail);
+}
+
+#[test]
+fn old_runs_that_are_not_all_read_are_unknown() {
+    let one = || (RUNS, list("workflow_runs", 1, &json!([{"id": 7}])));
+    for items in [
+        vec![(RUNS, (403, None))],
+        vec![one()],
+        vec![one(), (JOBS, list("jobs", 2, &json!([])))],
+        vec![(RUNS, list("workflow_runs", 2, &json!([])))],
+    ] {
+        let found = old_runs_of(items);
+        assert_eq!(found.state, State::Unknown, "{}", found.detail);
+    }
 }

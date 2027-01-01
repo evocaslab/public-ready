@@ -1,5 +1,5 @@
 //! The checks that reach outside the clone: `ommascan-scan`, `public-profile`, `registry-plan`,
-//! `github-description`, `github-settings` and `docs-site` (`community-files` is in
+//! `github-description`, `github-settings`, `old-runs` and `docs-site` (`community-files` is in
 //! [`checks_community`](crate::checks_community) and reads GitHub through the same [`Remote`]).
 //!
 //! What they read besides the clone comes from the command line, never from this crate: `--registry DIR` (a folder
@@ -175,13 +175,19 @@ impl Remote for LiveRemote {
 
 /// Run one of this module's checks by id; `None` when the id is not one of them.
 ///
-/// `--offline` makes the three network checks `unknown` without reading anything.
+/// `--offline` makes the four network checks `unknown` without reading anything.
 #[must_use]
 pub fn run(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcome>> {
     let live = LiveRemote;
     let remote: &dyn Remote = options.remote.as_deref().unwrap_or(&live);
     let registry = options.registry.as_deref();
-    if options.offline && matches!(id, "github-description" | "github-settings" | "docs-site") {
+    let network = [
+        "github-description",
+        "github-settings",
+        "old-runs",
+        "docs-site",
+    ];
+    if options.offline && network.contains(&id) {
         return Some(Ok(Outcome::unknown("offline: not read")));
     }
     Some(match id {
@@ -195,6 +201,7 @@ pub fn run(id: &str, repo: &Path, options: &Options) -> Option<io::Result<Outcom
         "registry-plan" => registry_plan(repo, registry),
         "github-description" => github_description(repo, registry, remote),
         "github-settings" => github_settings(repo, registry, remote),
+        "old-runs" => old_runs(repo, remote),
         "docs-site" => docs_site(repo, remote),
         "community-files" => community_files(repo, (!options.offline).then_some(remote)),
         _ => return None,
@@ -427,7 +434,7 @@ pub fn public_profile(
         .args(["--preset", "public", "--format", "result"])
         .current_dir(repo);
     if let (Some(registry), Some(slug)) = (registry, slug.as_deref()) {
-        let allow = registry.join("security-allow.yaml");
+        let allow = std::path::absolute(registry.join("security-allow.yaml"))?;
         if allow.is_file() {
             // Accepted advisories (reason and expiry each) for this repo; secrets can never be listed there.
             command
@@ -984,6 +991,99 @@ pub fn github_settings(
             missing.join(", "),
             unread.join("; ")
         )),
+    })
+}
+
+/// `old-runs` reads at most this many pages of 100 runs; a longer history is `unknown`.
+const MAX_RUN_PAGES: u32 = 10;
+
+/// Whether a job of the API ran on a runner that is not GitHub's. A job that no runner took has an empty group.
+fn on_own_runner(job: &Value) -> bool {
+    let group = job.get("runner_group_name").and_then(Value::as_str);
+    group.is_some_and(|group| !group.is_empty() && group != "GitHub Actions")
+        || job
+            .get("labels")
+            .and_then(Value::as_array)
+            .is_some_and(|labels| labels.iter().any(|label| label == "self-hosted"))
+}
+
+/// One page of a list under `key` and the list's `total_count`, or the status when that cannot be read.
+fn counted(remote: &dyn Remote, path: &str, key: &str) -> Result<(Vec<Value>, u64), u16> {
+    let (status, body) = remote.gh_get(path);
+    body.filter(|_| status == HTTP_OK)
+        .and_then(|body| {
+            let items = body.get(key)?.as_array()?.clone();
+            Some((items, body.get("total_count")?.as_u64()?))
+        })
+        .ok_or(status)
+}
+
+/// Old Actions runs become readable with the repo, and a job on a self-hosted runner shows the runner's name.
+///
+/// A private repo fails when any attempt of any run had such a job; the detail names run ids, never a runner.
+pub fn old_runs(repo: &Path, remote: &dyn Remote) -> io::Result<Outcome> {
+    let Some(slug) = slug_of(repo)? else {
+        return Ok(Outcome::unknown("no GitHub origin url"));
+    };
+    let info = match repo_info(remote, &slug) {
+        Ok(info) => info,
+        Err(outcome) => return Ok(outcome),
+    };
+    match info.get("private").and_then(Value::as_bool) {
+        Some(true) => {}
+        Some(false) => return Ok(Outcome::ok("already public: its runs are readable now")),
+        None => return Ok(Outcome::unknown("private or public is not known")),
+    }
+    let mut ids: Vec<u64> = Vec::new();
+    let mut total = 0;
+    for page in 1..=MAX_RUN_PAGES {
+        let path = format!("repos/{slug}/actions/runs?per_page=100&page={page}");
+        let (runs, count) = match counted(remote, &path, "workflow_runs") {
+            Ok(found) => found,
+            Err(status) => {
+                return Ok(Outcome::unknown(format!(
+                    "runs not readable (status {status})"
+                )));
+            }
+        };
+        total = count;
+        let last = runs.len() < 100;
+        ids.extend(
+            runs.iter()
+                .filter_map(|run| run.get("id").and_then(Value::as_u64)),
+        );
+        if last || ids.len() as u64 >= total {
+            break;
+        }
+    }
+    let mut own: Vec<String> = Vec::new();
+    let mut unread: Vec<String> = Vec::new();
+    for id in &ids {
+        // `filter=all`: the jobs of earlier attempts stay readable too.
+        let path = format!("repos/{slug}/actions/runs/{id}/jobs?filter=all&per_page=100");
+        match counted(remote, &path, "jobs") {
+            Ok((jobs, _)) if jobs.iter().any(on_own_runner) => own.push(id.to_string()),
+            Ok((jobs, count)) if jobs.len() as u64 >= count => {}
+            _ => unread.push(id.to_string()),
+        }
+    }
+    if !own.is_empty() {
+        return Ok(Outcome::fail(format!(
+            "{} run(s) used a self-hosted runner, delete them before the switch: {}",
+            own.len(),
+            shown(&own)
+        )));
+    }
+    Ok(if (ids.len() as u64) < total {
+        Outcome::unknown(format!("only {} of {total} runs were read", ids.len()))
+    } else if unread.is_empty() {
+        Outcome::ok(format!("{total} run(s), none on a self-hosted runner"))
+    } else {
+        Outcome::unknown(format!(
+            "jobs of {} run(s) not read: {}",
+            unread.len(),
+            shown(&unread)
+        ))
     })
 }
 

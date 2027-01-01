@@ -411,8 +411,8 @@ pub fn package_names(repo: &Path) -> io::Result<Outcome> {
         })
         .collect();
     if manifests.is_empty() {
-        return Ok(Outcome::unknown(
-            "no Cargo.toml, pyproject.toml or package.json",
+        return Ok(Outcome::ok(
+            "n.a.: no Cargo.toml, pyproject.toml or package.json to publish",
         ));
     }
     let inherited = workspace_publish(&manifests);

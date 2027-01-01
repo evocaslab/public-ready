@@ -116,8 +116,12 @@ fn holder_problem(repo: &Path) -> io::Result<Option<String>> {
     let Ok(text) = fs::read_to_string(repo.join("LICENSE-MIT")) else {
         return Ok(None);
     };
-    let line =
-        pattern(r"(?mi)^\s*Copyright\s+(?:\(c\)|©)\s*(?:\d{4}(?:\s*-\s*\d{4})?,?\s+)?(.+?)\s*$")?;
+    // `(c)` or a year, so a wrapped disclaimer line (`COPYRIGHT HOLDERS BE LIABLE`) is no copyright line.
+    let line = pattern(concat!(
+        r"(?mi)^\s*Copyright\s+",
+        r"(?:(?:\(c\)|©)\s*(?:\d{4}(?:\s*-\s*\d{4})?,?\s+)?|\d{4}(?:\s*-\s*\d{4})?,?\s+)",
+        r"(.+?)\s*$",
+    ))?;
     let Some(holder) = line.captures(&text).and_then(|caps| caps.get(1)) else {
         return Ok(Some("no copyright line in LICENSE-MIT".to_owned()));
     };

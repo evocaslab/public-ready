@@ -17,7 +17,7 @@ pub fn registry_owners(registry: &Path) -> io::Result<Vec<String>> {
 
 /// One line per bad description among the public repos of `owners` (default: every registry owner), then a
 /// summary line. Returns the exit code: 1 when any description is bad, 2 when none is but an owner could not be
-/// read, else 0.
+/// read or there is no owner, else 0.
 pub fn run(
     owners: &[String],
     registry: Option<&Path>,
@@ -31,6 +31,13 @@ pub fn run(
     };
     let mut bad = 0;
     let mut unread = 0;
+    let no_owner = owners.is_empty();
+    if no_owner {
+        writeln!(
+            out,
+            "unknown descriptions: no owner; name one or give --registry with shared/*.yaml"
+        )?;
+    }
     for owner in &owners {
         let Some(rows) = remote.public_repos(owner) else {
             writeln!(out, "unknown {owner}: gh repo list failed")?;
@@ -48,7 +55,7 @@ pub fn run(
     }
     let word = if bad > 0 {
         "FAIL"
-    } else if unread > 0 {
+    } else if unread > 0 || no_owner {
         "UNKNOWN"
     } else {
         "OK"
@@ -59,7 +66,7 @@ pub fn run(
     )?;
     Ok(if bad > 0 {
         1
-    } else if unread > 0 {
+    } else if unread > 0 || no_owner {
         2
     } else {
         0
