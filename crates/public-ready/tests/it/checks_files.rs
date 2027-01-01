@@ -72,6 +72,14 @@ fn ai_disclosure_wants_a_section_that_names_ai() {
             "# D\n\n## How this is built\n\n## License\n\nAI\n",
             State::Fail,
         ),
+        (
+            "# D\n\n## How this is built\n\n```sh\n# a comment\necho ok\n```\n\nAI agents write it.\n",
+            State::Ok,
+        ),
+        (
+            "# D\n\n## How this is built\n\n~~~sh\n# a comment\n~~~\n\nNo LLM was used.\n",
+            State::Ok,
+        ),
     ];
     for (index, (readme, expected)) in cases.into_iter().enumerate() {
         let repo = make_repo(tmp.path(), &[("README.md", readme)], &format!("r{index}"));
@@ -616,6 +624,28 @@ fn names_library_prefix_applies_only_in_a_library_repo() {
     let repo = make_repo(tmp.path(), &with_bin, "tool");
     let result = state_of(names(&repo));
     assert_eq!(result.state, State::Ok, "{}", result.detail);
+}
+
+#[test]
+fn names_ignores_variants_binary_when_checking_library_repo() {
+    let tmp = tempdir().expect("tempdir");
+    let files = good_plus(&[
+        ("Cargo.toml", "[package]\nname = \"widget\"\n"),
+        ("src/lib.rs", ""),
+        (
+            "variants/cli/Cargo.toml",
+            "[package]\nname = \"cli\"\n[[bin]]\nname = \"cli\"\n",
+        ),
+        ("variants/cli/src/main.rs", "fn main() {}\n"),
+    ]);
+    let repo = make_repo(tmp.path(), &files, "demo-app");
+    let result = state_of(names(&repo));
+    assert_eq!(result.state, State::Fail, "{}", result.detail);
+    assert!(
+        result.detail.contains("no umbrella prefix"),
+        "{}",
+        result.detail
+    );
 }
 
 #[test]

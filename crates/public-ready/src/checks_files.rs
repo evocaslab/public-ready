@@ -248,7 +248,10 @@ fn npm_naming_problems(repo: &Path, manifest: &Path, slug: &str) -> (bool, Vec<S
 /// be read. The one-slug-file rule has no detector yet.
 pub fn names(repo: &Path) -> io::Result<Outcome> {
     let slug = repo_slug(repo)?;
-    let cargo = walk(repo, "Cargo.toml")?;
+    let cargo: Vec<PathBuf> = walk(repo, "Cargo.toml")?
+        .into_iter()
+        .filter(|path| !in_variants(repo, path))
+        .collect();
     let library_repo = !has_bin_crate(&cargo);
     let mut found = false;
     let mut problems: Vec<String> = Vec::new();
@@ -256,7 +259,7 @@ pub fn names(repo: &Path) -> io::Result<Outcome> {
         .and_then(|workspace| toml_table(workspace, "package"))
         .and_then(|package| package.get("publish"))
         .cloned();
-    for manifest in cargo.iter().filter(|path| !in_variants(repo, path)) {
+    for manifest in &cargo {
         let (has, found_problems) =
             cargo_naming_problems(repo, manifest, &slug, inherited.as_ref());
         found = found || has;
@@ -276,7 +279,7 @@ pub fn names(repo: &Path) -> io::Result<Outcome> {
     if !found {
         let unread: Vec<String> = cargo
             .iter()
-            .filter(|path| !in_variants(repo, path) && !parses_toml(path))
+            .filter(|path| !parses_toml(path))
             .chain(npm.iter().filter(|path| !parses_json_object(path)))
             .map(|path| relative(repo, path))
             .collect();
@@ -810,6 +813,48 @@ pub fn agent_integration(repo: &Path) -> io::Result<Outcome> {
     }))
 }
 
+/// Strip up to 3 leading spaces (the maximum indentation of a `CommonMark` fenced block).
+fn strip_fence_indent(line: &str) -> &str {
+    line.strip_prefix("   ")
+        .or_else(|| line.strip_prefix("  "))
+        .or_else(|| line.strip_prefix(' '))
+        .unwrap_or(line)
+}
+
+/// Opening fence (` ``` ` or `~~~`, up to 3 leading spaces) as `(char, length)`.
+fn fence_open(line: &str) -> Option<(char, usize)> {
+    let trimmed = strip_fence_indent(line);
+    let ch = trimmed.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let rest = trimmed.trim_start_matches(ch);
+    let len = trimmed.len() - rest.len();
+    if len < 3 || (ch == '`' && rest.contains('`')) {
+        return None;
+    }
+    Some((ch, len))
+}
+
+/// Whether `line` closes a fenced block opened with `(ch, min_len)`.
+fn fence_closes(line: &str, ch: char, min_len: usize) -> bool {
+    let trimmed = strip_fence_indent(line);
+    let rest = trimmed.trim_start_matches(ch);
+    trimmed.len() - rest.len() >= min_len && rest.trim().is_empty()
+}
+
+/// Update `fence` state for `line`; returns true when `line` is inside or part of a fenced block.
+fn step_fence(fence: &mut Option<(char, usize)>, line: &str) -> bool {
+    if let Some((ch, min_len)) = *fence {
+        if fence_closes(line, ch, min_len) {
+            *fence = None;
+        }
+        return true;
+    }
+    if let Some(open) = fence_open(line) {
+        *fence = Some(open);
+        return true;
+    }
+    false
+}
+
 /// `ai-disclosure`: a README "How this is built" section that says how AI was used (it names AI or an LLM).
 pub fn ai_disclosure(repo: &Path) -> io::Result<Outcome> {
     let tracked = tracked_names(repo)?;
@@ -821,16 +866,34 @@ pub fn ai_disclosure(repo: &Path) -> io::Result<Outcome> {
     let next = pattern(r"^(#+)\s")?;
     let ai = pattern(r"\b(?:AI|LLMs?)\b")?;
     let depth = |found: &Regex, line: &str| Some(found.captures(line)?.get(1)?.len());
-    let mut lines = body.lines();
-    let Some(level) = lines.by_ref().find_map(|line| depth(&heading, line)) else {
+    let mut fence = None;
+    let mut level: Option<usize> = None;
+    let mut mentioned = false;
+    for line in body.lines() {
+        let in_fence = step_fence(&mut fence, line);
+        match level {
+            None => {
+                if !in_fence {
+                    level = depth(&heading, line);
+                }
+            }
+            Some(current) => {
+                // The section ends at the next heading of the same or a higher level outside a fenced block.
+                if !in_fence && depth(&next, line).is_some_and(|found| found <= current) {
+                    break;
+                }
+                if ai.is_match(line) {
+                    mentioned = true;
+                    break;
+                }
+            }
+        }
+    }
+    if level.is_none() {
         return Ok(Outcome::fail(format!(
             "{name} has no \"How this is built\" section"
         )));
-    };
-    // The section ends at the next heading of the same or a higher level.
-    let mentioned = lines
-        .take_while(|line| depth(&next, line).is_none_or(|found| found > level))
-        .any(|line| ai.is_match(line));
+    }
     Ok(if mentioned {
         Outcome::ok(format!("{name} says how AI was used"))
     } else {

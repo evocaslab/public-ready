@@ -5,6 +5,9 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `names` filters `variants/` before checking whether a repo has a binary crate, `ai-disclosure` skips fenced code
+  blocks when looking for headings, and `public-profile` makes relative `--scanner` and `--rules` paths absolute
+  before running inside the checked repo.
 - `emails` no longer misses an address right after an escaped `\n`, `\r` or `\t` in a string.
 - `client-names` reads `origin`'s other refs for tailnet hosts also without a `--client-names` list.
 - `fresh-history` names `public-ready check` as the next step instead of a recipe the repo does not have.

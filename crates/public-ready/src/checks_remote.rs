@@ -411,6 +411,12 @@ pub fn public_profile(
             "no --scanner binary or --rules directory (a build of the scanner and its rules)",
         ));
     };
+    let scanner = if scanner.components().count() > 1 {
+        std::path::absolute(scanner)?
+    } else {
+        scanner.to_path_buf()
+    };
+    let rules = std::path::absolute(rules)?;
     let slug = slug_of(repo)?;
     let mut command = Command::new(scanner);
     command

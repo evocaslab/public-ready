@@ -206,6 +206,46 @@ fn public_profile_reads_findings() {
 }
 
 #[test]
+fn public_profile_accepts_relative_scanner_and_rules_paths() {
+    let tmp = tempdir().expect("tempdir");
+    let rules = rules_dir(tmp.path());
+    assert!(rules.is_dir());
+    let scanner = tmp.path().join("scanner");
+    script(
+        &scanner,
+        concat!(
+            "while [ \"$#\" -gt 0 ]; do\n",
+            "  if [ \"$1\" = \"--rules\" ]; then\n",
+            "    case \"$2\" in /*) ;; *) echo 'relative rules' >&2; exit 2;; esac\n",
+            "    test -d \"$2\" || { echo 'missing rules' >&2; exit 2; }\n",
+            "  fi\n",
+            "  shift\n",
+            "done\n",
+            "echo '{\"findings\":[]}'",
+        ),
+    );
+    let repo = make_repo(tmp.path(), &GOOD, "demo-app");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_public-ready"))
+        .current_dir(tmp.path())
+        .args([
+            "check",
+            repo.to_str().expect("utf-8 path"),
+            "--offline",
+            "--scanner",
+            "./scanner",
+            "--rules",
+            "./rules",
+        ])
+        .output()
+        .expect("the binary runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("ok      public-profile"),
+        "expected public-profile ok, got:\n{text}"
+    );
+}
+
+#[test]
 fn public_profile_without_json_is_unknown() {
     let tmp = tempdir().expect("tempdir");
     let rules = rules_dir(tmp.path());
