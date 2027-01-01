@@ -5,6 +5,8 @@ renames that section to `## [<version>] - <date>`. Internal-only changes are not
 
 ## [Unreleased] (0.2.0)
 
+- `public-profile`: a relative `--registry` path now makes the `security-allow.yaml` (`--osv-allow`) path absolute
+  before running the scanner inside the checked repo.
 - A private name inside a longer one no longer leaves the longer one's tail in a redacted detail, and a deny-list
   pattern with a dotted or dotless `i` now matches.
 - A folder that is not a git repo is an error for `fresh-history` and `unknown` for the checks that read tracked files,
