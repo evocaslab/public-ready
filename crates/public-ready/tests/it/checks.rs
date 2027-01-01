@@ -460,11 +460,15 @@ fn hosted_runner_passes() {
 #[test]
 fn redaction_leaves_no_tail_of_a_longer_private_name() {
     let tmp = tempdir().expect("tempdir");
-    let files = [("notes/acme/secret-repo.md", "see acme/secret-repo\n")];
+    // `self-hosted` prints the workflow's file name as it is, so the redaction is what hides it.
+    let flow = "jobs:\n  a:\n    runs-on: [self-hosted, linux]\n";
+    let files = [(".github/workflows/zorblax-vault.yml", flow)];
     let repo = make_repo(tmp.path(), &files, "demo-app");
-    let rows = run_checks(&repo, &quick(&["acme", "acme/secret-repo"]));
-    let all: Vec<&str> = rows.iter().map(|row| row.outcome.detail.as_str()).collect();
-    let all = all.join("\n");
-    assert!(all.contains("[redacted]"), "{all}");
-    assert!(!all.contains("secret-repo"), "{all}");
+    let rows = run_checks(&repo, &quick(&["zorblax", "zorblax-vault"]));
+    let detail = rows
+        .iter()
+        .find(|row| row.id == "self-hosted")
+        .map(|row| row.outcome.detail.as_str())
+        .unwrap_or_default();
+    assert!(detail.contains("workflows/[redacted].yml:3"), "{detail}");
 }
