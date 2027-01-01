@@ -27,6 +27,7 @@
 | `registry-plan` | ported | a `shared` registry entry with a description, and a license in each root manifest; `unknown` without `--registry` |
 | `github-description` | ported | the GitHub description is one real sentence, equal to the registry's; read through `gh api`; `unknown` when unreadable or `--offline` |
 | `github-settings` | ported | secret scanning, push protection, Dependabot alerts, protection or ruleset, SHA pinning, and on a public repo approval of fork pull requests from all external contributors; a private repo is judged on what it can carry; `unknown` when hidden or `--offline` |
+| `old-runs` | new | no job of a private repo's Actions runs (all attempts) ran on a self-hosted runner: old runs become readable with the repo and show the runner's name. The detail names run ids and a count; nothing is deleted. A public repo or one without runs is `ok`; `unknown` when runs or jobs cannot be read, past 1000 runs, or `--offline` |
 | `docs-site` | ported | the page answers at the org docs site; a private repo needs a Pages deploy workflow; never fails for a public repo; `--offline` is `unknown` |
 
 For a repo with `kind: game` in the registry (a small browser game, or the page that serves our games) four checks ask

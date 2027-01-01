@@ -134,7 +134,12 @@ fn offline_and_missing_inputs_print_unknown() {
         repo.to_str().expect("utf-8 path"),
         "--offline",
     ]));
-    for id in ["github-description", "github-settings", "docs-site"] {
+    for id in [
+        "github-description",
+        "github-settings",
+        "old-runs",
+        "docs-site",
+    ] {
         assert!(text.contains(&format!("unknown {id}")), "{text}");
     }
     assert!(text.contains("offline: not read"), "{text}");
