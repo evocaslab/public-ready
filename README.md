@@ -41,7 +41,8 @@ unknown. `unknown` is never a pass.
 
 `public-ready` only reads. The second program of this repo, [`go-public`](crates/go-public/README.md), makes the change:
 it runs the checks, makes the repo public, and turns on secret scanning, push protection, private reports and a ruleset.
-Without `--apply` it only says what it would do:
+Without `--apply` it only says what it would do. A private repo whose old CI runs used a self-hosted runner fails
+`old-runs`: delete those runs first, since they would show the runner's name.
 
 ```bash
 cargo install --locked --git https://github.com/evocaslab/public-ready evocaslab-go-public

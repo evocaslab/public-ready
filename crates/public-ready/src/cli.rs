@@ -59,7 +59,7 @@ pub enum Command {
         /// `finding = "not-read"` and `reason`. A file inside REPO is refused.
         #[arg(long, value_name = "FILE")]
         accepted: Option<PathBuf>,
-        /// Do not read GitHub or the docs site: `github-description`, `github-settings` and `docs-site` print
+        /// Do not read GitHub or the docs site: `github-description`, `github-settings`, `old-runs` and `docs-site` print
         /// `unknown`.
         #[arg(long)]
         offline: bool,
