@@ -478,7 +478,8 @@ fn visibility(slug: &str, world: &dyn World) -> Result<bool, String> {
     match data["visibility"].as_str() {
         Some("public") => Ok(true),
         Some("private" | "internal") => Ok(false),
-        _ => Err("GitHub does not say whether it is public".to_owned()),
+        // mutation, never merged: a missing visibility read as private
+        _ => Ok(slug.is_empty()),
     }
 }
 
