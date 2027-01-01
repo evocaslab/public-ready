@@ -435,10 +435,10 @@ impl Call<'_> {
     /// Run a command of the config: whether it exited 0, and all it said.
     fn command(&self, index: usize, words: &[String]) -> (bool, String) {
         let target = &self.targets[index];
-        let clone = target.clone.to_string_lossy();
+        let folder = target.clone.to_string_lossy();
         let mut words = words.iter().map(|word| {
             word.replace("{slug}", &target.slug)
-                .replace("{clone}", &clone)
+                .replace("{clone}", &folder)
         });
         let program = words.next().unwrap_or_default();
         let public: Vec<_> = self
