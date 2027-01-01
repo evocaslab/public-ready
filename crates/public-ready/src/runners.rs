@@ -2,7 +2,10 @@
 //!
 //! The workflow is read as YAML (`saphyr-parser`, for the line numbers). A label that is not one of GitHub's is a
 //! failure, because a self-hosted runner can be asked for by any label of its own. What cannot be told from the file
-//! (a runner group, an expression that is not a list in the job's matrix, invalid YAML) is `unknown`.
+//! (a runner group, an expression that is not a list in the job's matrix, invalid YAML) is `unknown`. A workflow of
+//! another repo is read at its pinned commit and judged the same way.
+
+mod called;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -13,6 +16,7 @@ use saphyr_parser::{Event, Parser};
 
 use crate::Outcome;
 use crate::checks::shown;
+use crate::checks_remote::Remote;
 use crate::git::{lines_matching, pattern};
 use crate::scan::tracked_read;
 
@@ -134,6 +138,20 @@ struct Judge<'a> {
 }
 
 impl Judge<'_> {
+    /// A judge with the same rules and nothing found yet, for `file`.
+    fn for_file<'b>(&self, file: &'b str, reusable: bool) -> Judge<'b> {
+        Judge {
+            hosted: self.hosted.clone(),
+            matrix: self.matrix.clone(),
+            private_only: self.private_only.clone(),
+            reusable,
+            scheduled: false,
+            file,
+            bad: BTreeSet::new(),
+            unsure: BTreeSet::new(),
+        }
+    }
+
     fn bad(&mut self, line: usize, why: &str) {
         self.bad.insert(format!("{}:{line} ({why})", self.file));
     }
@@ -268,7 +286,16 @@ fn matrix_values<'a>(job: &'a Node, key: &str) -> Vec<&'a Node> {
 /// with an `inputs.<name>` of a reusable workflow) passes: its private test is false in a public repo. The condition may
 /// also be `(github.event_name == 'schedule' || github.event.repository.private)`. A pull request never matches its
 /// first half, but a scheduled run stays on our runner until the variable is removed, so the `ok` line says that.
+///
+/// A job that calls a workflow of another repo is `unknown` here, with nothing read from GitHub;
+/// [`self_hosted_with`] reads it.
 pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
+    self_hosted_with(repo, None)
+}
+
+/// [`self_hosted`], reading through `remote` a called workflow of a public repo at the commit that pins it. Its jobs
+/// follow the same rules, and `inputs.a || vars.RUNNER || 'label'` is followed with the values the call passes.
+pub fn self_hosted_with(repo: &Path, remote: Option<&dyn Remote>) -> io::Result<Outcome> {
     let workflow = pattern(r"^\.github/workflows/.*\.ya?ml$")?;
     let (files, unread) = tracked_read(repo)?;
     let flows: Vec<_> = files
@@ -292,6 +319,12 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
         .map(|name| format!("{name} (not read)"))
         .collect();
     let mut scheduled = false;
+    let calls = called::Calls {
+        remote,
+        pinned: pattern(called::PINNED)?,
+        operand: pattern(called::OPERAND)?,
+        listed,
+    };
     for file in &flows {
         let Some(root) = parse(&file.text) else {
             unsure.insert(format!("{} (not valid YAML)", file.name));
@@ -315,10 +348,7 @@ pub fn self_hosted(repo: &Path) -> io::Result<Outcome> {
                     && let Value::Scalar(called) = &node.value
                     && !(called.starts_with("./") || called.starts_with("$/"))
                 {
-                    judge.unsure(
-                        node.line,
-                        "a workflow of another repo, whose runner is not seen",
-                    );
+                    judge.call(&calls, job, node.line, called);
                 }
             }
         }
