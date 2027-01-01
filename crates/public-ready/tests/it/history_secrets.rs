@@ -302,3 +302,20 @@ fn a_missing_gitleaks_skips_off_ci_and_a_working_one_runs_on_ci() {
     }
     assert!(!is_ci_value(None));
 }
+
+#[test]
+fn findings_without_a_report_still_fail() {
+    let tmp = tempdir().expect("tempdir");
+    let repo = make_repo(tmp.path(), &good_plus(&[]), "demo-app");
+    without_origin(&repo);
+    let fake = tmp.path().join("fake-gitleaks");
+    // 42 is the exit code asked of gitleaks for "findings"; no report is written
+    fs::write(&fake, "#!/bin/sh\nexit 42\n").expect("write tool");
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let outcome = history_secrets_with(&repo, &Options::default(), &fake).expect("the check runs");
+    assert_eq!(outcome.state, State::Fail, "{outcome:?}");
+    assert!(
+        outcome.detail.contains("a place gitleaks did not report"),
+        "{outcome:?}"
+    );
+}
