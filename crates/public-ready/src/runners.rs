@@ -232,8 +232,8 @@ pub fn pull_request_jobs(repo: &Path) -> io::Result<BTreeSet<String>> {
         }
         if let Some(Value::Map(jobs)) = root.get("jobs").map(|node| &node.value) {
             for (key, job) in jobs.iter().filter(|(_, job)| job.get("uses").is_none()) {
-                let named = job.get("name").map(|node| &node.value);
-                names.insert(match named {
+                let title = job.get("name").map(|node| &node.value);
+                names.insert(match title {
                     Some(Value::Scalar(name)) => name.clone(),
                     _ => key.clone(),
                 });
