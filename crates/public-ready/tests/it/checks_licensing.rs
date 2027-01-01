@@ -111,6 +111,11 @@ fn brand_files_must_stay_out_of_packages() {
     let package = "[package]\nname = \"demo\"\n";
     let shipped = outcome_with(&[brand, ("Cargo.toml", package)], Some(0));
     assert!(shipped.detail.contains("Cargo.toml"), "{}", shipped.detail);
+    for publish in ["false", "[]"] {
+        let unpublished = format!("[package]\nname = \"demo\"\npublish = {publish}\n");
+        let outcome = outcome_with(&[brand, ("Cargo.toml", &unpublished)], Some(0));
+        assert_eq!(outcome.state, State::Ok);
+    }
     let excluded = "[package]\nname = \"demo\"\nexclude = [\"/brand\"]\n";
     assert_eq!(
         outcome_with(&[brand, ("Cargo.toml", excluded)], Some(0)).state,
